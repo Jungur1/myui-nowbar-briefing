@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">뮤이 브리핑</string>
+    <string name="channel_name">데일리 브리핑 Live Update</string>
+    <string name="channel_description">할 일 완료율과 오늘의 핵심 일정을 Now Bar 및 상태바 칩에 표시합니다.</string>
+    <string name="default_chip_text">할일 3</string>
+    <string name="default_title">오늘 브리핑</string>
+    <string name="default_body">할 일을 체크하면 진행률이 자동으로 올라갑니다.</string>
+    <string name="target_statement">일정·할 일이 많은 사용자가 잠금화면 Now Bar에서 오늘 남은 일을 보고 바로 체크해 하루를 끝내는 데일리 브리핑 앱</string>
+</resources>

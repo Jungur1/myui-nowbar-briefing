@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-16",
+  "generatedAt": "2026-12-16T07:30:00+09:00",
+  "source": "뮤이 아침 브리핑",
+  "summaryLines": [
+    "오전 10시 실험실 미팅 자료 점검",
+    "저녁 6시 과제 보고서 PDF 제출",
+    "오늘 핵심 우선순위 2건 집중"
+  ],
+  "todos": [
+    {
+      "id": "briefing-20261216-1",
+      "title": "실험실 발표 슬라이드 최종 확인",
+      "priority": true
+    },
+    {
+      "id": "briefing-20261216-2",
+      "title": "과제 보고서 PDF 제출",
+      "priority": true
+    },
+    {
+      "title": "내일 일정 및 준비물 확인",
+      "priority": false
+    }
+  ],
+  "events": [
+    {
+      "title": "실험실 미팅",
+      "startTime": "10:00",
+      "endTime": "11:00",
+      "allDay": false,
+      "location": "공학관 301호"
+    },
+    {
+      "title": "과제 제출 마감",
+      "startTime": "18:00",
+      "endTime": "18:30",
+      "allDay": false
+    }
+  ]
+}
