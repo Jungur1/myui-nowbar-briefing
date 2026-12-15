@@ -366,9 +366,9 @@ object BriefingEngine {
 
         val baseTitle = syncedTitle.trim().ifEmpty { "오늘 브리핑" }
         val autoTitle = when {
-            todos.isEmpty() -> "$baseTitle (${slot.label})"
+            todos.isEmpty() -> "$baseTitle"
             remainingCount == 0 -> "오늘 할 일 완료 · 100%"
-            else -> "$baseTitle · $completedCount/${todos.size} 완료"
+            else -> "$completedCount/${todos.size} 완료"
         }
 
         // ProgressStyle 알림은 본문이 1줄로 보일 수 있으므로 핵심 1줄 요약으로 압축한다.
