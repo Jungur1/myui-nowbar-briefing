@@ -4,6 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -163,22 +166,48 @@ object BriefingScheduler {
             return syncedWeather
         }
 
+        val deviceLocation = currentDeviceLocation(appContext)
+        val expectedLabel = if (deviceLocation != null) "현재 위치" else settings.weatherRegion.label
         val cached = state.cachedWeather
         val cacheFresh = cached != null &&
             cached.hasData() &&
-            cached.locationName == settings.weatherRegion.label &&
+            cached.locationName == expectedLabel &&
             (nowMillis - cached.updatedAtMillis) in 0..WEATHER_CACHE_TTL_MS
 
         if (!force && cacheFresh) {
             return cached
         }
 
-        val fetched = WeatherRepository.fetchTodayWeather(settings.weatherRegion, nowMillis).getOrNull()
+        val fetched = if (deviceLocation != null) {
+            WeatherRepository.fetchTodayWeather(
+                deviceLocation.first, deviceLocation.second, "현재 위치", nowMillis
+            ).getOrNull()
+        } else {
+            WeatherRepository.fetchTodayWeather(settings.weatherRegion, nowMillis).getOrNull()
+        }
         if (fetched != null) {
             store.saveCachedWeather(fetched)
             return fetched
         }
         return cached
+    }
+
+    /** 위치 권한이 있으면 마지막으로 알려진 기기 위치를 돌려준다. 없으면 null(수동 지역 폴백). */
+    private fun currentDeviceLocation(context: Context): Pair<Double, Double>? {
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return null
+        val lm = context.getSystemService(LocationManager::class.java) ?: return null
+        val providers = listOf(
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.GPS_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )
+        for (provider in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+            if (loc != null) return loc.latitude to loc.longitude
+        }
+        return null
     }
 
     suspend fun triggerMorningBriefingAlarm(context: Context): Boolean {

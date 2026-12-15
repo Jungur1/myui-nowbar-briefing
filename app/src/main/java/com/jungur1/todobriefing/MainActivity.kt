@@ -91,6 +91,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val locationPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) syncNow(forceIfDismissed = false)
+    }
+
     private val calendarPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -134,6 +140,11 @@ class MainActivity : ComponentActivity() {
         secretStore = BriefingSyncSecretStore(applicationContext)
         refreshSecretUiState()
         LiveBriefingNotifier.ensureChannel(this)
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
 
         lifecycleScope.launch {
             store.ensureInitializedAndRollover()

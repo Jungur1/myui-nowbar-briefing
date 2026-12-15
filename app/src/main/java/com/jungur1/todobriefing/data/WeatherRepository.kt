@@ -18,10 +18,17 @@ object WeatherRepository {
     suspend fun fetchTodayWeather(
         region: WeatherRegion,
         nowMillis: Long = System.currentTimeMillis()
+    ): Result<WeatherInfo> = fetchTodayWeather(region.latitude, region.longitude, region.label, nowMillis)
+
+    suspend fun fetchTodayWeather(
+        latitude: Double,
+        longitude: Double,
+        label: String,
+        nowMillis: Long = System.currentTimeMillis()
     ): Result<WeatherInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val urlStr = "https://api.open-meteo.com/v1/forecast" +
-                "?latitude=${region.latitude}&longitude=${region.longitude}" +
+                "?latitude=$latitude&longitude=$longitude" +
                 "&current=temperature_2m,weather_code" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
                 "&timezone=Asia%2FSeoul&forecast_days=1"
@@ -71,7 +78,7 @@ object WeatherRepository {
                 }
 
                 WeatherInfo(
-                    locationName = region.label,
+                    locationName = label,
                     conditionText = condition,
                     currentTempC = currentTemp,
                     minTempC = minTemp,
