@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.jungur1.myuibriefing"
+    namespace = "com.jungur1.todobriefing"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.jungur1.myuibriefing"
+        applicationId = "com.jungur1.todobriefing"
         minSdk = 35
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 1
+        versionName = "1.0.0"
     }
 
     buildFeatures {

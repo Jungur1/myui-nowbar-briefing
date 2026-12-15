@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "myui-nowbar-briefing"
+rootProject.name = "todo-briefing"
 include(":app")

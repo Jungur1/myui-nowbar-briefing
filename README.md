@@ -5,8 +5,8 @@
 Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간 알림 칩(Live Update)**을 중심으로, 오늘의 핵심 3줄·일정·할 일을 한눈에 보고 체크하면 할 일 완료율에 따라 Now Bar 진행률이 자동으로 올라가는 데일리 브리핑 앱입니다.
 
 - **앱 이름**: 투두브리핑
-- **패키지명**: `com.jungur1.myuibriefing` (업데이트 호환성 유지)
-- **최신 버전**: `v0.3.1` (`versionCode = 4`)
+- **패키지명**: `com.jungur1.todobriefing` (v1.0.0 신규 패키지 — 구버전 `com.jungur1.myuibriefing`과 별개 앱으로 새로 설치)
+- **최신 버전**: `v1.0.0` (`versionCode = 1`)
 - **요구 환경**: Android 15 이상 (`minSdk 35`, `targetSdk 36`, `compileSdk 37`), Now Bar 승격 기능은 Android 16 / One UI 8 이상
 - **UI 스택**: Jetpack Compose + Material 3 (리퀴드 글래스 + 시간대별 4종 팔레트 + 절전/고대비 자동 폴백)
 
@@ -18,6 +18,7 @@ Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간
 1. 이 저장소의 [**Releases 페이지**](https://github.com/Jungur1/myui-nowbar-briefing/releases/latest)에서 최신 `todo-briefing-v*.apk` 파일을 갤럭시 기기에 내려받습니다.
 2. 내려받은 APK 파일을 열어 설치합니다.
 3. 설치 중 **"출처를 알 수 없는 앱 설치"** 안내가 나오면 브라우저 또는 내 파일 앱의 설치 권한을 허용한 뒤 계속 진행합니다.
+4. 이전에 `뮤이 브리핑`(`com.jungur1.myuibriefing`, v0.3.x)을 설치해 사용했다면 패키지명이 바뀌어 덮어쓰기 업데이트가 되지 않습니다. **`투두브리핑` v1.0.0을 새로 설치**한 뒤 기존 앱은 필요에 따라 제거하세요.
 
 ### 2. 앱 내 자동 업데이트
 - 설치 후 앱 하단 **`설정` 탭 → `앱 내 업데이트 (GitHub 릴리스)`** 카드에서 **`업데이트 확인`**을 누르면 `Jungur1/myui-nowbar-briefing`의 최신 릴리스를 자동으로 확인합니다.

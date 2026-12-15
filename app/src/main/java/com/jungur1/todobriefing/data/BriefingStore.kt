@@ -1,0 +1,429 @@
+package com.jungur1.todobriefing.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.jungur1.todobriefing.domain.BriefingEngine
+import com.jungur1.todobriefing.model.BriefingAuthMode
+import com.jungur1.todobriefing.model.BriefingSettings
+import com.jungur1.todobriefing.model.BriefingSyncSourceMode
+import com.jungur1.todobriefing.model.BriefingTodo
+import com.jungur1.todobriefing.model.CalendarEvent
+import com.jungur1.todobriefing.model.ChipFormat
+import com.jungur1.todobriefing.model.DisplayWindowPolicy
+import com.jungur1.todobriefing.model.ParsedBriefing
+import com.jungur1.todobriefing.model.SyncedBriefingSnapshot
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+private val Context.briefingDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "todo_briefing_store"
+)
+
+data class StoredBriefingState(
+    val todos: List<BriefingTodo>,
+    val settings: BriefingSettings,
+    val syncedSnapshot: SyncedBriefingSnapshot = SyncedBriefingSnapshot()
+)
+
+class BriefingStore(private val context: Context) {
+
+    private object Keys {
+        val INITIALIZED = booleanPreferencesKey("initialized_v2")
+        val TODOS_JSON = stringPreferencesKey("todos_json")
+        val IS_LIVE_ENABLED = booleanPreferencesKey("is_live_enabled")
+        val CHIP_FORMAT = stringPreferencesKey("chip_format")
+        val USE_MANUAL_OVERRIDE = booleanPreferencesKey("use_manual_override")
+        val MANUAL_CHIP_TEXT = stringPreferencesKey("manual_chip_text")
+        val MANUAL_TITLE = stringPreferencesKey("manual_title")
+        val MANUAL_BODY = stringPreferencesKey("manual_body")
+        val HIDE_DETAILS_LOCKSCREEN = booleanPreferencesKey("hide_details_lockscreen")
+        val DISPLAY_WINDOW_POLICY = stringPreferencesKey("display_window_policy")
+        val REDUCE_TRANSPARENCY = booleanPreferencesKey("reduce_transparency")
+        val GITHUB_REPO = stringPreferencesKey("github_repo")
+        val DISMISSED_DATE = stringPreferencesKey("dismissed_date")
+        val ACTIVE_DATE = stringPreferencesKey("active_date")
+        val SYNC_SOURCE_MODE = stringPreferencesKey("sync_source_mode")
+        val SYNC_FEED_URL = stringPreferencesKey("sync_feed_url")
+        val SYNC_AUTH_MODE = stringPreferencesKey("sync_auth_mode")
+        val SYNC_AUTO_REFRESH = booleanPreferencesKey("sync_auto_refresh")
+        val SYNC_DOCUMENT_URI = stringPreferencesKey("sync_document_uri")
+        val SYNC_DOCUMENT_NAME = stringPreferencesKey("sync_document_name")
+        val LAST_BRIEFING_SYNC_AT = longPreferencesKey("last_briefing_sync_at")
+        val LAST_BRIEFING_SYNC_STATUS = stringPreferencesKey("last_briefing_sync_status")
+        val SYNCED_SNAPSHOT_JSON = stringPreferencesKey("synced_snapshot_json")
+    }
+
+    val stateFlow: Flow<StoredBriefingState> = context.briefingDataStore.data.map { prefs ->
+        decodeState(prefs)
+    }
+
+    suspend fun getState(): StoredBriefingState {
+        return stateFlow.first()
+    }
+
+    suspend fun ensureInitializedAndRollover(nowMillis: Long = System.currentTimeMillis()): StoredBriefingState {
+        val today = BriefingEngine.formatTodayDateKey(nowMillis)
+        context.briefingDataStore.edit { prefs ->
+            val initialized = prefs[Keys.INITIALIZED] ?: false
+            if (!initialized) {
+                prefs[Keys.INITIALIZED] = true
+                prefs[Keys.ACTIVE_DATE] = today
+                prefs[Keys.TODOS_JSON] = encodeTodos(defaultStarterTodos(nowMillis))
+            } else {
+                val activeDate = prefs[Keys.ACTIVE_DATE].orEmpty()
+                if (activeDate != today) {
+                    val currentTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+                    val (newDate, rolledTodos) = BriefingEngine.rolloverIfNeeded(
+                        activeDate = activeDate,
+                        todayDate = today,
+                        todos = currentTodos
+                    )
+                    prefs[Keys.ACTIVE_DATE] = newDate
+                    prefs[Keys.TODOS_JSON] = encodeTodos(rolledTodos)
+                    val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
+                    if (snapshot.date.isNotBlank() && snapshot.date != today) {
+                        prefs[Keys.SYNCED_SNAPSHOT_JSON] = ""
+                    }
+                    if (prefs[Keys.DISMISSED_DATE] != today) {
+                        prefs[Keys.DISMISSED_DATE] = ""
+                    }
+                }
+            }
+        }
+        return getState()
+    }
+
+    suspend fun addTodo(title: String, isPriority: Boolean = false) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).toMutableList()
+            list.add(
+                BriefingTodo(
+                    id = UUID.randomUUID().toString(),
+                    title = clean,
+                    isDone = false,
+                    isPriority = isPriority,
+                    createdAt = System.currentTimeMillis()
+                )
+            )
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+        }
+    }
+
+    suspend fun addTodosBulk(titles: List<String>) {
+        if (titles.isEmpty()) return
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).toMutableList()
+            val now = System.currentTimeMillis()
+            titles.forEachIndexed { index, raw ->
+                val clean = raw.trim()
+                if (clean.isNotEmpty()) {
+                    list.add(
+                        BriefingTodo(
+                            id = UUID.randomUUID().toString(),
+                            title = clean,
+                            isDone = false,
+                            isPriority = false,
+                            createdAt = now + index
+                        )
+                    )
+                }
+            }
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+        }
+    }
+
+    suspend fun toggleTodo(id: String) {
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).map { item ->
+                if (item.id == id) item.copy(isDone = !item.isDone) else item
+            }
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+        }
+    }
+
+    suspend fun togglePriority(id: String) {
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).map { item ->
+                if (item.id == id) item.copy(isPriority = !item.isPriority) else item
+            }
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+        }
+    }
+
+    suspend fun deleteTodo(id: String) {
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).filterNot { it.id == id }
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+        }
+    }
+
+    suspend fun completeNextIncompleteTodo(): BriefingTodo? {
+        var completedItem: BriefingTodo? = null
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val next = list
+                .filter { !it.isDone }
+                .sortedWith(compareByDescending<BriefingTodo> { it.isPriority }.thenBy { it.createdAt })
+                .firstOrNull()
+            if (next != null) {
+                completedItem = next
+                val updated = list.map { if (it.id == next.id) it.copy(isDone = true) else it }
+                prefs[Keys.TODOS_JSON] = encodeTodos(updated)
+            }
+        }
+        return completedItem
+    }
+
+    suspend fun updateSettings(transform: (BriefingSettings) -> BriefingSettings) {
+        context.briefingDataStore.edit { prefs ->
+            val current = decodeState(prefs).settings
+            val next = transform(current)
+            prefs[Keys.IS_LIVE_ENABLED] = next.isLiveEnabled
+            prefs[Keys.CHIP_FORMAT] = next.chipFormat.name
+            prefs[Keys.USE_MANUAL_OVERRIDE] = next.useManualOverride
+            prefs[Keys.MANUAL_CHIP_TEXT] = next.manualChipText
+            prefs[Keys.MANUAL_TITLE] = next.manualTitle
+            prefs[Keys.MANUAL_BODY] = next.manualBody
+            prefs[Keys.HIDE_DETAILS_LOCKSCREEN] = next.hideDetailsOnLockscreen
+            prefs[Keys.DISPLAY_WINDOW_POLICY] = next.displayWindowPolicy.name
+            prefs[Keys.REDUCE_TRANSPARENCY] = next.reduceTransparency
+            prefs[Keys.GITHUB_REPO] = next.githubRepo.trim().ifEmpty { BriefingSettings.DEFAULT_GITHUB_REPO }
+            prefs[Keys.DISMISSED_DATE] = next.dismissedDate
+            prefs[Keys.ACTIVE_DATE] = next.activeDate
+            prefs[Keys.SYNC_SOURCE_MODE] = next.syncSourceMode.name
+            prefs[Keys.SYNC_FEED_URL] = next.syncFeedUrl.trim()
+            prefs[Keys.SYNC_AUTH_MODE] = next.syncAuthMode.name
+            prefs[Keys.SYNC_AUTO_REFRESH] = next.syncAutoRefresh
+            prefs[Keys.SYNC_DOCUMENT_URI] = next.syncDocumentUri.trim()
+            prefs[Keys.SYNC_DOCUMENT_NAME] = next.syncDocumentName.trim()
+            prefs[Keys.LAST_BRIEFING_SYNC_AT] = next.lastBriefingSyncAt
+            prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = next.lastBriefingSyncStatus
+        }
+    }
+
+    suspend fun applySyncedBriefing(
+        parsed: ParsedBriefing,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        context.briefingDataStore.edit { prefs ->
+            val currentTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val mergedTodos = BriefingEngine.mergeTodos(
+                existing = currentTodos,
+                incoming = parsed.todos,
+                nowMillis = nowMillis
+            )
+            prefs[Keys.TODOS_JSON] = encodeTodos(mergedTodos)
+            val snapshot = SyncedBriefingSnapshot(
+                date = parsed.date,
+                sourceLabel = parsed.sourceLabel,
+                summaryLines = parsed.summaryLines,
+                events = parsed.events
+            )
+            prefs[Keys.SYNCED_SNAPSHOT_JSON] = encodeSnapshot(snapshot)
+            prefs[Keys.LAST_BRIEFING_SYNC_AT] = nowMillis
+            prefs[Keys.LAST_BRIEFING_SYNC_STATUS] =
+                "동기화 성공 (${parsed.sourceLabel} · 핵심 ${parsed.summaryLines.size}줄 · 할 일 ${parsed.todos.size}건 · 일정 ${parsed.events.size}건)"
+        }
+    }
+
+    suspend fun recordBriefingSyncStatus(message: String) {
+        context.briefingDataStore.edit { prefs ->
+            prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = message
+        }
+    }
+
+    suspend fun clearSyncedBriefing() {
+        context.briefingDataStore.edit { prefs ->
+            prefs[Keys.SYNCED_SNAPSHOT_JSON] = ""
+            prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = "연동된 브리핑 데이터를 초기화했습니다."
+        }
+    }
+
+    private fun decodeState(prefs: Preferences): StoredBriefingState {
+        val todos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+        val chipFormat = prefs[Keys.CHIP_FORMAT]
+            ?.let { runCatching { ChipFormat.valueOf(it) }.getOrNull() }
+            ?: ChipFormat.REMAINING_TODOS
+        val displayWindow = prefs[Keys.DISPLAY_WINDOW_POLICY]
+            ?.let { runCatching { DisplayWindowPolicy.valueOf(it) }.getOrNull() }
+            ?: DisplayWindowPolicy.ALWAYS
+        val syncSourceMode = prefs[Keys.SYNC_SOURCE_MODE]
+            ?.let { runCatching { BriefingSyncSourceMode.valueOf(it) }.getOrNull() }
+            ?: BriefingSyncSourceMode.NONE
+        val syncAuthMode = prefs[Keys.SYNC_AUTH_MODE]
+            ?.let { runCatching { BriefingAuthMode.valueOf(it) }.getOrNull() }
+            ?: BriefingAuthMode.NONE
+
+        val settings = BriefingSettings(
+            isLiveEnabled = prefs[Keys.IS_LIVE_ENABLED] ?: true,
+            chipFormat = chipFormat,
+            useManualOverride = prefs[Keys.USE_MANUAL_OVERRIDE] ?: false,
+            manualChipText = prefs[Keys.MANUAL_CHIP_TEXT].orEmpty(),
+            manualTitle = prefs[Keys.MANUAL_TITLE].orEmpty(),
+            manualBody = prefs[Keys.MANUAL_BODY].orEmpty(),
+            hideDetailsOnLockscreen = prefs[Keys.HIDE_DETAILS_LOCKSCREEN] ?: false,
+            displayWindowPolicy = displayWindow,
+            reduceTransparency = prefs[Keys.REDUCE_TRANSPARENCY] ?: false,
+            githubRepo = prefs[Keys.GITHUB_REPO].orEmpty().ifBlank { BriefingSettings.DEFAULT_GITHUB_REPO },
+            dismissedDate = prefs[Keys.DISMISSED_DATE].orEmpty(),
+            activeDate = prefs[Keys.ACTIVE_DATE].orEmpty(),
+            syncSourceMode = syncSourceMode,
+            syncFeedUrl = prefs[Keys.SYNC_FEED_URL].orEmpty(),
+            syncAuthMode = syncAuthMode,
+            syncAutoRefresh = prefs[Keys.SYNC_AUTO_REFRESH] ?: true,
+            syncDocumentUri = prefs[Keys.SYNC_DOCUMENT_URI].orEmpty(),
+            syncDocumentName = prefs[Keys.SYNC_DOCUMENT_NAME].orEmpty(),
+            lastBriefingSyncAt = prefs[Keys.LAST_BRIEFING_SYNC_AT] ?: 0L,
+            lastBriefingSyncStatus = prefs[Keys.LAST_BRIEFING_SYNC_STATUS].orEmpty()
+        )
+        val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
+        return StoredBriefingState(todos = todos, settings = settings, syncedSnapshot = snapshot)
+    }
+
+    private fun defaultStarterTodos(nowMillis: Long): List<BriefingTodo> {
+        return listOf(
+            BriefingTodo(
+                id = UUID.randomUUID().toString(),
+                title = "오늘 핵심 우선순위 3가지 정리하기",
+                isDone = false,
+                isPriority = true,
+                createdAt = nowMillis
+            ),
+            BriefingTodo(
+                id = UUID.randomUUID().toString(),
+                title = "예정된 일정 자료 및 준비물 점검",
+                isDone = false,
+                isPriority = true,
+                createdAt = nowMillis + 1
+            ),
+            BriefingTodo(
+                id = UUID.randomUUID().toString(),
+                title = "하루 마무리 및 내일 일정 확인",
+                isDone = false,
+                isPriority = false,
+                createdAt = nowMillis + 2
+            )
+        )
+    }
+
+    private fun encodeTodos(todos: List<BriefingTodo>): String {
+        val array = JSONArray()
+        for (todo in todos) {
+            val obj = JSONObject().apply {
+                put("id", todo.id)
+                put("title", todo.title)
+                put("isDone", todo.isDone)
+                put("isPriority", todo.isPriority)
+                put("createdAt", todo.createdAt)
+            }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun decodeTodos(json: String): List<BriefingTodo> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(json)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
+                    val title = obj.optString("title").trim()
+                    if (title.isEmpty()) continue
+                    add(
+                        BriefingTodo(
+                            id = id,
+                            title = title,
+                            isDone = obj.optBoolean("isDone", false),
+                            isPriority = obj.optBoolean("isPriority", false),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeSnapshot(snapshot: SyncedBriefingSnapshot): String {
+        val summaryArray = JSONArray().apply {
+            snapshot.summaryLines.forEach { put(it) }
+        }
+        val eventsArray = JSONArray().apply {
+            snapshot.events.forEach { event ->
+                put(
+                    JSONObject().apply {
+                        put("id", event.id)
+                        put("title", event.title)
+                        put("startMillis", event.startMillis)
+                        put("endMillis", event.endMillis)
+                        put("isAllDay", event.isAllDay)
+                        if (!event.location.isNullOrBlank()) {
+                            put("location", event.location)
+                        }
+                    }
+                )
+            }
+        }
+        return JSONObject().apply {
+            put("date", snapshot.date)
+            put("sourceLabel", snapshot.sourceLabel)
+            put("summaryLines", summaryArray)
+            put("events", eventsArray)
+        }.toString()
+    }
+
+    private fun decodeSnapshot(json: String): SyncedBriefingSnapshot {
+        if (json.isBlank()) return SyncedBriefingSnapshot()
+        return runCatching {
+            val obj = JSONObject(json)
+            val summaryArray = obj.optJSONArray("summaryLines")
+            val summaryLines = buildList {
+                if (summaryArray != null) {
+                    for (i in 0 until summaryArray.length()) {
+                        val line = summaryArray.optString(i).trim()
+                        if (line.isNotEmpty()) add(line)
+                    }
+                }
+            }
+            val eventsArray = obj.optJSONArray("events")
+            val events = buildList {
+                if (eventsArray != null) {
+                    for (i in 0 until eventsArray.length()) {
+                        val ev = eventsArray.optJSONObject(i) ?: continue
+                        val title = ev.optString("title").trim()
+                        if (title.isEmpty()) continue
+                        add(
+                            CalendarEvent(
+                                id = ev.optLong("id", -1000L - i),
+                                title = title,
+                                startMillis = ev.optLong("startMillis", 0L),
+                                endMillis = ev.optLong("endMillis", 0L),
+                                isAllDay = ev.optBoolean("isAllDay", false),
+                                location = ev.optString("location").trim().ifEmpty { null }
+                            )
+                        )
+                    }
+                }
+            }
+            SyncedBriefingSnapshot(
+                date = obj.optString("date").trim(),
+                sourceLabel = obj.optString("sourceLabel").trim(),
+                summaryLines = summaryLines,
+                events = events
+            )
+        }.getOrDefault(SyncedBriefingSnapshot())
+    }
+}

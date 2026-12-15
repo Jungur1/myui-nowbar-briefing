@@ -14,7 +14,7 @@
         android:label="@string/app_name"
         android:roundIcon="@drawable/ic_launcher_briefing"
         android:supportsRtl="true"
-        android:theme="@style/Theme.MyuiBriefing">
+        android:theme="@style/Theme.TodoBriefing">
 
         <activity
             android:name=".MainActivity"
