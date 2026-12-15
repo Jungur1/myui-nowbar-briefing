@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -342,6 +343,33 @@ fun SettingsScreen(
                         onUpdateSettings { it.copy(hideDetailsOnLockscreen = hide) }
                     }
                 )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                val settingsContext = LocalContext.current
+                Text(
+                    text = "Now Bar에 앱 이름만 뜨면 잠금화면 내용 표시가 꺼진 것입니다. 아래 버튼에서 이 앱의 알림 설정을 열어 '잠금화면에 표시'와 내용 표시를 켜세요.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        val intent = android.content.Intent(
+                            android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                        ).apply {
+                            putExtra(
+                                android.provider.Settings.EXTRA_APP_PACKAGE,
+                                settingsContext.packageName
+                            )
+                        }
+                        settingsContext.startActivity(intent)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("잠금화면 알림 표시 설정 열기")
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
