@@ -6,7 +6,7 @@ Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간
 
 - **앱 이름**: 투두브리핑
 - **패키지명**: `com.jungur1.todobriefing` (v1.0.0 신규 패키지 — 구버전 `com.jungur1.myuibriefing`과 별개 앱으로 새로 설치)
-- **최신 버전**: `v1.0.0` (`versionCode = 1`)
+- **최신 버전**: `v1.0.1` (`versionCode = 2`)
 - **요구 환경**: Android 15 이상 (`minSdk 35`, `targetSdk 36`, `compileSdk 37`), Now Bar 승격 기능은 Android 16 / One UI 8 이상
 - **UI 스택**: Jetpack Compose + Material 3 (리퀴드 글래스 + 시간대별 4종 팔레트 + 절전/고대비 자동 폴백)
 
