@@ -120,8 +120,8 @@ fun BriefingScreen(
             syncedSummaryLines = syncedSnapshot.summaryLines
         )
     }
-    val chipPreview = remember(todos, events, settings, nowMillis) {
-        BriefingEngine.buildChipText(todos, events, settings, nowMillis)
+    val chipPreview = remember(todos, events, settings, nowMillis, syncedSnapshot.chipText) {
+        BriefingEngine.buildChipText(todos, events, settings, nowMillis, syncedSnapshot.chipText)
     }
 
     val needsSetupWarning = diagnostics != null && (
@@ -252,7 +252,7 @@ fun BriefingScreen(
                 ) {
                     Column {
                         Text(
-                            text = "오늘 데일리 브리핑",
+                            text = syncedSnapshot.title.ifBlank { "오늘 투두브리핑" },
                             color = palette.textSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
@@ -589,14 +589,23 @@ fun BriefingScreen(
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = todo.title,
-                            color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
-                            textDecoration = if (todo.isDone) TextDecoration.LineThrough else TextDecoration.None,
-                            modifier = Modifier.weight(1f)
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = todo.title,
+                                color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
+                                textDecoration = if (todo.isDone) TextDecoration.LineThrough else TextDecoration.None
+                            )
+                            if (!todo.due.isNullOrBlank()) {
+                                Text(
+                                    text = "마감 ${todo.due}",
+                                    color = if (todo.isDone) palette.textSecondary else palette.accent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { onTogglePriority(todo.id) },
                             modifier = Modifier.size(34.dp)

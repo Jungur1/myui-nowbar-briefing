@@ -91,14 +91,13 @@ fun SettingsScreen(
     onOpenChannelSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit,
     onRefreshDiagnostics: () -> Unit,
-    onCheckUpdate: (String) -> Unit,
+    onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (ReleaseInfo) -> Unit,
     onOpenUnknownSourcesSettings: () -> Unit
 ) {
     var manualChip by remember(settings.manualChipText) { mutableStateOf(settings.manualChipText) }
     var manualTitle by remember(settings.manualTitle) { mutableStateOf(settings.manualTitle) }
     var manualBody by remember(settings.manualBody) { mutableStateOf(settings.manualBody) }
-    var repoInput by remember(settings.githubRepo) { mutableStateOf(settings.githubRepo) }
     var feedUrlInput by remember(settings.syncFeedUrl) { mutableStateOf(settings.syncFeedUrl) }
     var bearerTokenInput by remember(briefingSyncState.bearerTokenPreview) {
         mutableStateOf(briefingSyncState.bearerTokenPreview)
@@ -527,33 +526,21 @@ fun SettingsScreen(
             }
         }
 
-        // 3. 앱 내 업데이트 (GitHub 릴리스)
+        // 3. 앱 업데이트
         item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("앱 내 업데이트 (GitHub 릴리스)", palette)
+                SectionHeader("앱 업데이트", palette)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "현재 설치 버전: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
                     color = palette.textSecondary,
                     fontSize = 12.sp
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedTextField(
-                    value = repoInput,
-                    onValueChange = { repoInput = it },
-                    label = { Text("GitHub 저장소 (owner/repo)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = {
-                            onUpdateSettings { it.copy(githubRepo = repoInput.trim()) }
-                            onCheckUpdate(repoInput.trim())
-                        },
+                        onClick = onCheckUpdate,
                         enabled = !updaterState.isChecking && !updaterState.isDownloading,
                         shape = RoundedCornerShape(12.dp)
                     ) {

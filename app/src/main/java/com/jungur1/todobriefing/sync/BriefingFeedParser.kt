@@ -10,7 +10,7 @@ import java.util.Calendar
 import kotlin.math.abs
 
 /**
- * 뮤이 아침 브리핑 JSON(myui-briefing/v1 또는 myui-status 래핑 스냅샷) 및 Markdown 파서.
+ * 투두브리핑 v1.0.0 JSON(투두 중심 스키마 및 구형 myui-briefing/myui-status 래핑 호환) 및 Markdown 파서.
  * 순수 Kotlin + org.json 기반으로 JVM 단위 테스트가 가능하다.
  */
 object BriefingFeedParser {
@@ -55,14 +55,23 @@ object BriefingFeedParser {
             val date = node.optString("date").trim().ifEmpty {
                 root.optString("date").trim().ifEmpty { fallbackDate }
             }
-            val generatedAt = node.optString("generatedAt").trim().ifEmpty {
-                root.optString("updatedAt").trim()
+            val generatedAt = node.optString("updated").trim().ifEmpty {
+                node.optString("generatedAt").trim().ifEmpty {
+                    root.optString("updated").trim().ifEmpty {
+                        root.optString("updatedAt").trim()
+                    }
+                }
             }
             val sourceLabel = node.optString("source").trim().ifEmpty {
                 node.optString("sourceLabel").trim().ifEmpty { defaultSourceLabel }
             }
+            val title = cleanMarkdownInline(node.optString("title").trim())
+            val chipText = cleanMarkdownInline(
+                node.optString("chip").trim().ifEmpty { node.optString("chipText").trim() }
+            )
 
-            val summaryArray = node.optJSONArray("summaryLines")
+            val summaryArray = node.optJSONArray("lines")
+                ?: node.optJSONArray("summaryLines")
                 ?: node.optJSONArray("keyLines")
                 ?: node.optJSONArray("highlights")
             val summaryLines = parseStringArray(summaryArray).take(3)
@@ -87,7 +96,9 @@ object BriefingFeedParser {
                 sourceLabel = sourceLabel,
                 summaryLines = summaryLines,
                 todos = todos,
-                events = events
+                events = events,
+                title = title,
+                chipText = chipText
             )
         }
     }
@@ -236,17 +247,25 @@ object BriefingFeedParser {
                         }
                     }
                     is JSONObject -> {
-                        val title = cleanMarkdownInline(item.optString("title").trim())
+                        val rawTitle = item.optString("text").trim()
+                            .ifEmpty { item.optString("title").trim() }
+                            .ifEmpty { item.optString("name").trim() }
+                        val title = cleanMarkdownInline(rawTitle)
                         if (title.isNotEmpty()) {
-                            val id = item.optString("id").trim().ifEmpty { null }
-                            val priority = item.optBoolean("priority", item.optBoolean("isPriority", false))
-                            val done = item.optBoolean("done", item.optBoolean("isDone", false))
+                            val id = item.optString("id").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            val priority = parsePriorityFlag(item)
+                            val done = item.optBoolean(
+                                "done",
+                                item.optBoolean("isDone", item.optBoolean("completed", false))
+                            )
+                            val due = parseOptionalString(item, "due", "deadline", "dueTime", "dueAt")
                             add(
                                 SyncedBriefingTodo(
                                     id = id,
                                     title = title,
                                     isPriority = priority,
-                                    isDone = done
+                                    isDone = done,
+                                    due = due
                                 )
                             )
                         }
@@ -270,21 +289,26 @@ object BriefingFeedParser {
                         parseEventLine(cleanMarkdownInline(item), dateKey, nowMillis, i + 1)?.let { add(it) }
                     }
                     is JSONObject -> {
-                        val title = cleanMarkdownInline(item.optString("title").trim())
+                        val rawTitle = item.optString("title").trim()
+                            .ifEmpty { item.optString("text").trim() }
+                        val title = cleanMarkdownInline(rawTitle)
                         if (title.isEmpty()) continue
                         val allDay = item.optBoolean("allDay", item.optBoolean("isAllDay", false))
-                        val location = item.optString("location").trim().ifEmpty { null }
+                        val location = parseOptionalString(item, "location")
 
                         val startMillis = resolveEventTimeMillis(
                             dateKey = dateKey,
                             rawMillis = item.optLong("startMillis", 0L),
-                            rawTimeStr = item.optString("startTime").trim().ifEmpty { item.optString("time").trim() },
+                            rawTimeStr = item.optString("startTime").trim()
+                                .ifEmpty { item.optString("start").trim() }
+                                .ifEmpty { item.optString("time").trim() },
                             fallbackMillis = startOfDayMillis(dateKey, nowMillis)
                         )
                         val endMillis = resolveEventTimeMillis(
                             dateKey = dateKey,
                             rawMillis = item.optLong("endMillis", 0L),
-                            rawTimeStr = item.optString("endTime").trim(),
+                            rawTimeStr = item.optString("endTime").trim()
+                                .ifEmpty { item.optString("end").trim() },
                             fallbackMillis = if (allDay) startMillis + 24 * 60 * 60_000L else startMillis + 60 * 60_000L
                         ).coerceAtLeast(startMillis + 15 * 60_000L)
 
@@ -406,6 +430,28 @@ object BriefingFeedParser {
             set(Calendar.MILLISECOND, 0)
         }
         return cal.timeInMillis
+    }
+
+    private fun parsePriorityFlag(item: JSONObject): Boolean {
+        val raw = item.opt("priority")
+        return when (raw) {
+            is Boolean -> raw
+            is String -> raw.trim().lowercase() in setOf(
+                "high", "urgent", "critical", "p1", "1", "핵심", "높음", "긴급"
+            )
+            else -> item.optBoolean("isPriority", false)
+        }
+    }
+
+    private fun parseOptionalString(item: JSONObject, vararg keys: String): String? {
+        for (key in keys) {
+            if (!item.has(key) || item.isNull(key)) continue
+            val value = item.optString(key).trim()
+            if (value.isNotEmpty() && !value.equals("null", ignoreCase = true)) {
+                return cleanMarkdownInline(value)
+            }
+        }
+        return null
     }
 
     private fun cleanMarkdownInline(text: String): String {

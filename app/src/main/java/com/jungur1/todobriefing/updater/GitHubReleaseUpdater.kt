@@ -63,12 +63,12 @@ object GitHubReleaseUpdater {
                 val code = conn.responseCode
                 if (code == HttpURLConnection.HTTP_NOT_FOUND) {
                     return@withContext UpdateCheckOutcome.NoReleaseYet(
-                        "아직 게시된 GitHub 릴리스가 없습니다 ($normalizedRepo)."
+                        "아직 게시된 업데이트가 없습니다."
                     )
                 }
                 if (code !in 200..299) {
                     return@withContext UpdateCheckOutcome.Error(
-                        "GitHub API 오류 (HTTP $code)"
+                        "업데이트 서버 오류 (HTTP $code)"
                     )
                 }
 

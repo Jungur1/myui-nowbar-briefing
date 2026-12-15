@@ -229,7 +229,9 @@ class BriefingStore(private val context: Context) {
                 date = parsed.date,
                 sourceLabel = parsed.sourceLabel,
                 summaryLines = parsed.summaryLines,
-                events = parsed.events
+                events = parsed.events,
+                title = parsed.title,
+                chipText = parsed.chipText
             )
             prefs[Keys.SYNCED_SNAPSHOT_JSON] = encodeSnapshot(snapshot)
             prefs[Keys.LAST_BRIEFING_SYNC_AT] = nowMillis
@@ -326,6 +328,9 @@ class BriefingStore(private val context: Context) {
                 put("title", todo.title)
                 put("isDone", todo.isDone)
                 put("isPriority", todo.isPriority)
+                if (!todo.due.isNullOrBlank()) {
+                    put("due", todo.due)
+                }
                 put("createdAt", todo.createdAt)
             }
             array.put(obj)
@@ -349,6 +354,7 @@ class BriefingStore(private val context: Context) {
                             title = title,
                             isDone = obj.optBoolean("isDone", false),
                             isPriority = obj.optBoolean("isPriority", false),
+                            due = obj.optString("due").trim().ifEmpty { null },
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         )
                     )
@@ -382,6 +388,12 @@ class BriefingStore(private val context: Context) {
             put("sourceLabel", snapshot.sourceLabel)
             put("summaryLines", summaryArray)
             put("events", eventsArray)
+            if (snapshot.title.isNotBlank()) {
+                put("title", snapshot.title)
+            }
+            if (snapshot.chipText.isNotBlank()) {
+                put("chipText", snapshot.chipText)
+            }
         }.toString()
     }
 
@@ -422,7 +434,9 @@ class BriefingStore(private val context: Context) {
                 date = obj.optString("date").trim(),
                 sourceLabel = obj.optString("sourceLabel").trim(),
                 summaryLines = summaryLines,
-                events = events
+                events = events,
+                title = obj.optString("title").trim(),
+                chipText = obj.optString("chipText").trim()
             )
         }.getOrDefault(SyncedBriefingSnapshot())
     }

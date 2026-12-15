@@ -5,6 +5,7 @@ data class BriefingTodo(
     val title: String,
     val isDone: Boolean = false,
     val isPriority: Boolean = false,
+    val due: String? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -79,7 +80,8 @@ data class SyncedBriefingTodo(
     val id: String? = null,
     val title: String,
     val isPriority: Boolean = false,
-    val isDone: Boolean = false
+    val isDone: Boolean = false,
+    val due: String? = null
 )
 
 data class ParsedBriefing(
@@ -88,14 +90,18 @@ data class ParsedBriefing(
     val sourceLabel: String,
     val summaryLines: List<String>,
     val todos: List<SyncedBriefingTodo>,
-    val events: List<CalendarEvent>
+    val events: List<CalendarEvent>,
+    val title: String = "",
+    val chipText: String = ""
 )
 
 data class SyncedBriefingSnapshot(
     val date: String = "",
     val sourceLabel: String = "",
     val summaryLines: List<String> = emptyList(),
-    val events: List<CalendarEvent> = emptyList()
+    val events: List<CalendarEvent> = emptyList(),
+    val title: String = "",
+    val chipText: String = ""
 )
 
 data class BriefingPayload(

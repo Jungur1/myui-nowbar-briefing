@@ -107,7 +107,9 @@ object BriefingEngine {
             if (matchIndex >= 0) {
                 val cur = result[matchIndex]
                 result[matchIndex] = cur.copy(
-                    isPriority = cur.isPriority || item.isPriority
+                    isDone = cur.isDone || item.isDone,
+                    isPriority = cur.isPriority || item.isPriority,
+                    due = item.due ?: cur.due
                 )
             } else {
                 result += BriefingTodo(
@@ -115,6 +117,7 @@ object BriefingEngine {
                     title = cleanTitle,
                     isDone = item.isDone,
                     isPriority = item.isPriority,
+                    due = item.due,
                     createdAt = nowMillis + offset
                 )
                 offset++
@@ -205,7 +208,8 @@ object BriefingEngine {
         todos: List<BriefingTodo>,
         events: List<CalendarEvent>,
         settings: BriefingSettings,
-        nowMillis: Long
+        nowMillis: Long,
+        syncedChipText: String = ""
     ): String {
         val raw = if (settings.useManualOverride && settings.manualChipText.isNotBlank()) {
             settings.manualChipText.trim()
@@ -214,7 +218,7 @@ object BriefingEngine {
                 ChipFormat.REMAINING_TODOS -> {
                     val remaining = todos.count { !it.isDone }
                     when {
-                        todos.isEmpty() -> "브리핑"
+                        todos.isEmpty() -> syncedChipText.trim().ifEmpty { "브리핑" }
                         remaining == 0 -> "오늘 완료"
                         else -> "할일 $remaining"
                     }
@@ -258,23 +262,26 @@ object BriefingEngine {
         settings: BriefingSettings,
         nowMillis: Long,
         hourOfDay: Int,
-        syncedSummaryLines: List<String> = emptyList()
+        syncedSummaryLines: List<String> = emptyList(),
+        syncedTitle: String = "",
+        syncedChipText: String = ""
     ): BriefingPayload {
         val slot = resolveTimeOfDaySlot(hourOfDay)
         val progress = calculateTodoCompletionPercent(todos)
         val remainingCount = todos.count { !it.isDone }
         val completedCount = todos.size - remainingCount
-        val chip = buildChipText(todos, events, settings, nowMillis)
+        val chip = buildChipText(todos, events, settings, nowMillis, syncedChipText)
         val nextEvent = findNextUpcomingEvent(events, nowMillis)
         val nextTodo = todos
             .filter { !it.isDone }
             .sortedWith(compareByDescending<BriefingTodo> { it.isPriority }.thenBy { it.createdAt })
             .firstOrNull()
 
+        val baseTitle = syncedTitle.trim().ifEmpty { "오늘 브리핑" }
         val autoTitle = when {
-            todos.isEmpty() -> "오늘 브리핑 (${slot.label})"
+            todos.isEmpty() -> "$baseTitle (${slot.label})"
             remainingCount == 0 -> "오늘 할 일 완료 · 100%"
-            else -> "오늘 브리핑 · $completedCount/${todos.size} 완료"
+            else -> "$baseTitle · $completedCount/${todos.size} 완료"
         }
 
         // ProgressStyle 알림은 본문이 1줄로 보일 수 있으므로 핵심 1줄 요약으로 압축한다.

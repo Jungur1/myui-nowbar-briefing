@@ -21,7 +21,7 @@ Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간
 4. 이전에 `뮤이 브리핑`(`com.jungur1.myuibriefing`, v0.3.x)을 설치해 사용했다면 패키지명이 바뀌어 덮어쓰기 업데이트가 되지 않습니다. **`투두브리핑` v1.0.0을 새로 설치**한 뒤 기존 앱은 필요에 따라 제거하세요.
 
 ### 2. 앱 내 자동 업데이트
-- 설치 후 앱 하단 **`설정` 탭 → `앱 내 업데이트 (GitHub 릴리스)`** 카드에서 **`업데이트 확인`**을 누르면 `Jungur1/myui-nowbar-briefing`의 최신 릴리스를 자동으로 확인합니다.
+- 설치 후 앱 하단 **`설정` 탭 → `앱 업데이트`** 카드에서 **`업데이트 확인`**을 누르면 최신 릴리스를 자동으로 확인합니다.
 - 새 버전이 있으면 앱 안에서 APK 다운로드(SHA-256 무결성 검증 포함) 및 설치 화면 실행까지 한 번에 진행되며, 교체 완료 후 `MY_PACKAGE_REPLACED` 리시버가 Now Bar와 자동 갱신 스케줄러를 자동으로 복구합니다.
 
 ---
@@ -68,8 +68,9 @@ Google Play 스토어 외 경로로 직접 설치(사이드로드)한 앱이 Gal
 - 선택한 파일 URI 권한이 기기에 유지되므로, 이후에도 **`지금 다시 불러오기`** 또는 15분 주기 동기화로 최신 내용을 반영할 수 있습니다.
 
 ### 브리핑 데이터 형식
-- **JSON (`myui-briefing/v1`)**: 전체 예시는 [`docs/briefing-schema.example.json`](docs/briefing-schema.example.json)을 참고하세요.
-  - 최상위 JSON 객체뿐 아니라 `myui-status` 스냅샷 안에 `{ "briefing": { ... } }` 형태로 감싼 응답도 자동 호환됩니다.
+- **JSON (`briefing.json` v1.0.0 투두 중심 스키마)**: 상세 규격은 [`docs/briefing-schema.md`](docs/briefing-schema.md), 전체 예시는 [`docs/briefing-schema.example.json`](docs/briefing-schema.example.json)을 참고하세요.
+  - 메타(`schemaVersion`, `date`, `updated`, `source`, `title`), 칩(`chip`), 핵심 3줄(`lines`), 할 일(`todos`: `text`/`done`/`due`/`priority`), 일정(`events`)을 지원하며, 진행률은 `todos` 완료율로 앱이 자동 계산합니다.
+  - 구형 `myui-briefing/v1` 키(`summaryLines`, `todos[].title`, `generatedAt`) 및 `{ "briefing": { ... } }` 래핑 응답도 자동 호환됩니다.
 - **Markdown (`.md`)**: `## 핵심 3줄`, `## 오늘 일정`, `## 할 일` 섹션 아래의 목록(`- `, `- [ ] `, `14:00~15:00 일정명`, `종일 일정명`)을 자동 파싱합니다.
 - **병합 원칙**: 외부 브리핑을 다시 받아와도 사용자가 앱에서 이미 완료 체크한 할 일(`isDone = true`)은 유지되며, 기기 캘린더 일정과 브리핑 일정은 중복을 제거해 함께 표시됩니다.
 

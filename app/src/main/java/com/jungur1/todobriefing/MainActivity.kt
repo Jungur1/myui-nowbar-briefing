@@ -319,8 +319,8 @@ class MainActivity : ComponentActivity() {
                                     refreshDiagnosticsOnly()
                                     Toast.makeText(this@MainActivity, "진단 정보를 새로고침했습니다.", Toast.LENGTH_SHORT).show()
                                 },
-                                onCheckUpdate = { repo ->
-                                    checkGitHubUpdate(repo)
+                                onCheckUpdate = {
+                                    checkGitHubUpdate()
                                 },
                                 onDownloadAndInstallUpdate = { release ->
                                     downloadAndInstall(release)
@@ -437,7 +437,9 @@ class MainActivity : ComponentActivity() {
                 settings = state.settings,
                 nowMillis = now,
                 hourOfDay = hour,
-                syncedSummaryLines = state.syncedSnapshot.summaryLines
+                syncedSummaryLines = state.syncedSnapshot.summaryLines,
+                syncedTitle = state.syncedSnapshot.title,
+                syncedChipText = state.syncedSnapshot.chipText
             )
             diagnosticsState = LiveBriefingNotifier.readDiagnostics(this@MainActivity, payload)
         }
@@ -511,13 +513,13 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun checkGitHubUpdate(repo: String) {
+    private fun checkGitHubUpdate() {
         lifecycleScope.launch {
             updaterUiState = updaterUiState.copy(
                 isChecking = true,
-                statusMessage = "GitHub 최신 릴리스를 확인하는 중..."
+                statusMessage = "최신 버전을 확인하는 중..."
             )
-            when (val outcome = GitHubReleaseUpdater.checkLatestRelease(repo, BuildConfig.VERSION_NAME)) {
+            when (val outcome = GitHubReleaseUpdater.checkLatestRelease(BriefingSettings.DEFAULT_GITHUB_REPO, BuildConfig.VERSION_NAME)) {
                 is UpdateCheckOutcome.Success -> {
                     val rel = outcome.release
                     val msg = when {

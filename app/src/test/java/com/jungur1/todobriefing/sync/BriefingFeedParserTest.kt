@@ -6,10 +6,90 @@ import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.SyncedBriefingTodo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BriefingFeedParserTest {
+
+    @Test
+    fun parseJson_supportsTodoBriefingSchemaV100() {
+        val json = """
+            {
+              "schemaVersion": "1.0.0",
+              "date": "2026-12-16",
+              "updated": "2026-12-16 07:30",
+              "source": "뮤이 아침 브리핑",
+              "title": "오늘 투두브리핑",
+              "chip": "할일 3",
+              "lines": [
+                "오전 10시 실험실 미팅 자료 점검",
+                "저녁 6시 과제 보고서 PDF 제출",
+                "오늘 핵심 우선순위 2건 집중"
+              ],
+              "todos": [
+                { "id": "todo-1", "text": "발표 슬라이드 최종 확인", "done": false, "due": "10:00", "priority": "high" },
+                { "id": "todo-2", "text": "과제 보고서 PDF 제출", "done": true, "due": "18:00", "priority": "normal" },
+                { "text": "내일 준비물 점검", "done": false, "due": null, "priority": "low" }
+              ],
+              "events": [
+                { "title": "실험실 미팅", "startTime": "10:00", "endTime": "11:00", "location": "공학관 301호" }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BriefingFeedParser.parse(json).getOrThrow()
+        assertEquals("2026-12-16", parsed.date)
+        assertEquals("2026-12-16 07:30", parsed.generatedAt)
+        assertEquals("뮤이 아침 브리핑", parsed.sourceLabel)
+        assertEquals("오늘 투두브리핑", parsed.title)
+        assertEquals("할일 3", parsed.chipText)
+        assertEquals(3, parsed.summaryLines.size)
+        assertEquals(3, parsed.todos.size)
+
+        assertEquals("todo-1", parsed.todos[0].id)
+        assertEquals("발표 슬라이드 최종 확인", parsed.todos[0].title)
+        assertFalse(parsed.todos[0].isDone)
+        assertEquals("10:00", parsed.todos[0].due)
+        assertTrue(parsed.todos[0].isPriority)
+
+        assertTrue(parsed.todos[1].isDone)
+        assertEquals("18:00", parsed.todos[1].due)
+        assertFalse(parsed.todos[1].isPriority)
+
+        assertNull(parsed.todos[2].due)
+        assertFalse(parsed.todos[2].isPriority)
+
+        assertEquals(1, parsed.events.size)
+        assertEquals("실험실 미팅", parsed.events[0].title)
+    }
+
+    @Test
+    fun parseJson_supportsCompactVaultBriefingFormatWithoutEvents() {
+        val json = """
+            {
+              "date": "2026-12-16",
+              "title": "오늘 투두브리핑",
+              "chip": "할일 3",
+              "lines": ["핵심 1", "핵심 2", "핵심 3"],
+              "todos": [
+                {"text": "신청서 제출", "done": false},
+                {"text": "메일 확인", "done": false},
+                {"text": "기말 응시", "done": false}
+              ],
+              "updated": "2026-12-16 00:13"
+            }
+        """.trimIndent()
+
+        val parsed = BriefingFeedParser.parse(json).getOrThrow()
+        assertEquals("오늘 투두브리핑", parsed.title)
+        assertEquals("할일 3", parsed.chipText)
+        assertEquals("2026-12-16 00:13", parsed.generatedAt)
+        assertEquals(3, parsed.summaryLines.size)
+        assertEquals(3, parsed.todos.size)
+        assertEquals("신청서 제출", parsed.todos[0].title)
+        assertTrue(parsed.events.isEmpty())
+    }
 
     @Test
     fun parseJson_supportsStandardSchemaV1() {
@@ -115,17 +195,19 @@ class BriefingFeedParserTest {
             BriefingTodo(id = "local-1", title = "개인 일정 확인", isDone = false, isPriority = false)
         )
         val incoming = listOf(
-            SyncedBriefingTodo(id = "t1", title = "보고서 제출", isPriority = true, isDone = false),
+            SyncedBriefingTodo(id = "t1", title = "보고서 제출", isPriority = true, isDone = false, due = "18:00"),
             SyncedBriefingTodo(id = null, title = "개인 일정 확인", isPriority = false, isDone = false),
-            SyncedBriefingTodo(id = "t2", title = "새로 동기화된 할 일", isPriority = true, isDone = false)
+            SyncedBriefingTodo(id = "t2", title = "새로 동기화된 할 일", isPriority = true, isDone = false, due = "20:00")
         )
 
         val merged = BriefingEngine.mergeTodos(existing, incoming, nowMillis = 1000L)
         assertEquals(3, merged.size)
-        // 기존 완료 상태(isDone = true)는 유지되면서 priority만 보강됨
+        // 기존 완료 상태(isDone = true)는 유지되면서 priority와 due만 보강됨
         assertTrue(merged[0].isDone)
         assertTrue(merged[0].isPriority)
+        assertEquals("18:00", merged[0].due)
         assertEquals("새로 동기화된 할 일", merged[2].title)
+        assertEquals("20:00", merged[2].due)
     }
 
     @Test

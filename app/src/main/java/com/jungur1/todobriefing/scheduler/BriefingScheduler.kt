@@ -215,7 +215,9 @@ object BriefingScheduler {
             settings = settings,
             nowMillis = nowMillis,
             hourOfDay = hour,
-            syncedSummaryLines = state.syncedSnapshot.summaryLines
+            syncedSummaryLines = state.syncedSnapshot.summaryLines,
+            syncedTitle = state.syncedSnapshot.title,
+            syncedChipText = state.syncedSnapshot.chipText
         )
         return LiveBriefingNotifier.postOrUpdate(appContext, payload)
     }
