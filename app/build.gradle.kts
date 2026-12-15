@@ -20,6 +20,15 @@ android {
         buildConfig = true
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val customKeystore = System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+            if (!customKeystore.isNullOrBlank()) {
+                storeFile = file(customKeystore)
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

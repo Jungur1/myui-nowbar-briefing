@@ -170,14 +170,32 @@ jobs:
             echo "::error::ANDROID_DEBUG_KEYSTORE_BASE64 secret is missing. Cannot sign APK consistently with previous releases."
             exit 1
           fi
+          KEYSTORE_PATH="${{ runner.temp }}/debug.keystore"
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
           mkdir -p "$HOME/.android"
-          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+          cp "$KEYSTORE_PATH" "$HOME/.android/debug.keystore"
+          echo "ANDROID_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
 
       - name: Run unit tests and assemble APK
         if: steps.version.outputs.should_release == 'true'
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Verify APK signing certificate matches keystore
+        if: steps.version.outputs.should_release == 'true'
+        run: |
+          EXPECTED_SHA=$(keytool -J-Duser.language=en -list -v -keystore "$ANDROID_DEBUG_KEYSTORE_PATH" -storepass android -alias androiddebugkey \
+            | awk '/SHA256:/ {gsub(":", "", $2); print tolower($2); exit}')
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          ACTUAL_SHA=$("$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk \
+            | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')
+          echo "Expected keystore SHA-256: $EXPECTED_SHA"
+          echo "Actual APK cert  SHA-256: $ACTUAL_SHA"
+          if [ -z "$EXPECTED_SHA" ] || [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
+            echo "::error::APK signing certificate mismatch! Refusing to publish."
+            exit 1
+          fi
 
       - name: Prepare APK asset and release notes
         if: steps.version.outputs.should_release == 'true'
