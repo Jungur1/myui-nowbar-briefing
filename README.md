@@ -1,12 +1,12 @@
-# 뮤이 브리핑 (Now Bar 데일리 브리핑 앱)
+# 투두브리핑 (Now Bar 데일리 브리핑 앱)
 
 > **타깃 한 문장**: 일정·할 일이 많은 사용자가 잠금화면 Now Bar에서 오늘 남은 일을 보고 바로 체크해 하루를 끝내는 데일리 브리핑 앱
 
 Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간 알림 칩(Live Update)**을 중심으로, 오늘의 핵심 3줄·일정·할 일을 한눈에 보고 체크하면 할 일 완료율에 따라 Now Bar 진행률이 자동으로 올라가는 데일리 브리핑 앱입니다.
 
-- **앱 이름**: 뮤이 브리핑
-- **패키지명**: `com.jungur1.myuibriefing`
-- **최신 버전**: `v0.3.0` (`versionCode = 3`)
+- **앱 이름**: 투두브리핑
+- **패키지명**: `com.jungur1.myuibriefing` (업데이트 호환성 유지)
+- **최신 버전**: `v0.3.1` (`versionCode = 4`)
 - **요구 환경**: Android 15 이상 (`minSdk 35`, `targetSdk 36`, `compileSdk 37`), Now Bar 승격 기능은 Android 16 / One UI 8 이상
 - **UI 스택**: Jetpack Compose + Material 3 (리퀴드 글래스 + 시간대별 4종 팔레트 + 절전/고대비 자동 폴백)
 
@@ -15,7 +15,7 @@ Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간
 ## 설치 안내
 
 ### 1. APK 다운로드 및 설치
-1. 이 저장소의 [**Releases 페이지**](https://github.com/Jungur1/myui-nowbar-briefing/releases/latest)에서 최신 `myui-briefing-v*.apk` 파일을 갤럭시 기기에 내려받습니다.
+1. 이 저장소의 [**Releases 페이지**](https://github.com/Jungur1/myui-nowbar-briefing/releases/latest)에서 최신 `todo-briefing-v*.apk` 파일을 갤럭시 기기에 내려받습니다.
 2. 내려받은 APK 파일을 열어 설치합니다.
 3. 설치 중 **"출처를 알 수 없는 앱 설치"** 안내가 나오면 브라우저 또는 내 파일 앱의 설치 권한을 허용한 뒤 계속 진행합니다.
 

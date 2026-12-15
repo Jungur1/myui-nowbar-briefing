@@ -133,7 +133,7 @@ object GitHubReleaseUpdater {
     ): Result<File> = withContext(Dispatchers.IO) {
         val downloadUrl = release.apkDownloadUrl
             ?: return@withContext Result.failure(IllegalStateException("릴리스에 APK 파일이 없습니다."))
-        val safeName = (release.apkAssetName ?: "myui-briefing-${release.versionName}.apk")
+        val safeName = (release.apkAssetName ?: "todo-briefing-${release.versionName}.apk")
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
 
         runCatching {

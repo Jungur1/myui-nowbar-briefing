@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">뮤이 브리핑</string>
+    <string name="app_name">투두브리핑</string>
     <string name="channel_name">데일리 브리핑 Live Update</string>
     <string name="channel_description">할 일 완료율과 오늘의 핵심 일정을 Now Bar 및 상태바 칩에 표시합니다.</string>
     <string name="default_chip_text">할일 3</string>
