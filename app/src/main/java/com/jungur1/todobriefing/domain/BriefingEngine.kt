@@ -9,6 +9,7 @@ import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.SyncedBriefingTodo
 import com.jungur1.todobriefing.model.TimeBriefingCopy
 import com.jungur1.todobriefing.model.TimeOfDaySlot
+import com.jungur1.todobriefing.model.WeatherInfo
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -53,147 +54,52 @@ object BriefingEngine {
     }
 
     /**
-     * 시간대와 할 일 처리량에 따라 아침(할 일 많음 안내), 오후(페이스 점검),
-     * 저녁·밤(처리량 기준 격려 또는 재촉) 문구를 생성한다.
+     * 시간대별 브리핑 문구를 만든다.
+     * - 제목(headline)은 시간대 인사만 쓰고, 마감·처리량을 재촉하는 문구는 넣지 않는다.
+     * - 보조 문구(subtext)는 할 일·일정 현황을 담담하게 알려 준다.
+     * - 비 예보가 있으면 [TimeBriefingCopy.umbrellaLine]에 우산 안내를 넣는다.
      */
     fun buildTimeBasedBriefingMessage(
         slot: TimeOfDaySlot,
         todos: List<BriefingTodo>,
         events: List<CalendarEvent> = emptyList(),
-        tomorrowEvents: List<CalendarEvent> = emptyList()
+        tomorrowEvents: List<CalendarEvent> = emptyList(),
+        weather: WeatherInfo? = null
     ): TimeBriefingCopy {
         val total = todos.size
         val completed = todos.count { it.isDone }
         val remaining = total - completed
-        val priorityRemaining = todos.count { !it.isDone && it.isPriority }
-        val percent = calculateTodoCompletionPercent(todos)
+        val lookAhead = slot == TimeOfDaySlot.EVENING || slot == TimeOfDaySlot.NIGHT
 
-        return when (slot) {
-            TimeOfDaySlot.MORNING -> when {
-                total == 0 -> TimeBriefingCopy(
-                    headline = "가볍게 시작하는 아침이에요",
-                    subtext = if (events.isNotEmpty()) {
-                        "오늘 예정된 일정 ${events.size}건을 확인하고 할 일을 적어 보세요."
-                    } else {
-                        "오늘 할 일을 추가하면 진행률이 Now Bar에 바로 반영돼요."
-                    },
-                    toneLabel = "아침 시작"
-                )
-                remaining == 0 -> TimeBriefingCopy(
-                    headline = "아침부터 오늘 할 일을 모두 끝냈어요!",
-                    subtext = "여유 있게 하루를 보내세요.",
-                    toneLabel = "완료"
-                )
-                remaining >= 5 || priorityRemaining >= 3 -> TimeBriefingCopy(
-                    headline = "오늘 할 일이 ${remaining}개로 꽤 많아요",
-                    subtext = if (priorityRemaining > 0) {
-                        "우선 할 일 ${priorityRemaining}건부터 먼저 쳐내 볼까요?"
-                    } else {
-                        "오전에 한두 개만 먼저 끝내 두면 오후가 훨씬 수월해져요."
-                    },
-                    toneLabel = "바쁜 아침"
-                )
-                else -> TimeBriefingCopy(
-                    headline = "오늘 챙길 할 일이 ${remaining}개 있어요",
-                    subtext = if (priorityRemaining > 0) {
-                        "우선 할 일 ${priorityRemaining}건부터 차근차근 시작해 보세요."
-                    } else {
-                        "오전에 가볍게 하나 먼저 체크하고 하루를 열어 보세요."
-                    },
-                    toneLabel = "아침 브리핑"
-                )
-            }
-
-            TimeOfDaySlot.AFTERNOON -> when {
-                total == 0 -> TimeBriefingCopy(
-                    headline = "집중하기 좋은 오후예요",
-                    subtext = "남은 오후에 처리할 일을 적어 두면 놓치지 않아요.",
-                    toneLabel = "오후"
-                )
-                remaining == 0 -> TimeBriefingCopy(
-                    headline = "벌써 오늘 할 일을 모두 마쳤어요!",
-                    subtext = "남은 오후는 여유롭게 보내세요.",
-                    toneLabel = "완료"
-                )
-                percent >= 60 -> TimeBriefingCopy(
-                    headline = "벌써 ${percent}% 해냈어요",
-                    subtext = "남은 ${remaining}개도 이 흐름으로 마무리해 봐요.",
-                    toneLabel = "순항 중"
-                )
-                else -> TimeBriefingCopy(
-                    headline = "오후에 속도를 올려볼 시간이에요",
-                    subtext = "아직 ${remaining}개 남았어요. 가장 쉬운 일부터 하나 체크해 보세요.",
-                    toneLabel = "오후 집중"
-                )
-            }
-
-            TimeOfDaySlot.EVENING -> when {
-                total == 0 -> TimeBriefingCopy(
-                    headline = "하루를 정리하는 저녁이에요",
-                    subtext = if (tomorrowEvents.isNotEmpty()) {
-                        "내일 일정 ${tomorrowEvents.size}건이 예정돼 있어요. 미리 살펴보세요."
-                    } else {
-                        "오늘 하루를 가볍게 돌아보고 편히 쉬세요."
-                    },
-                    toneLabel = "저녁 정리"
-                )
-                remaining == 0 -> TimeBriefingCopy(
-                    headline = "오늘 할 일을 전부 끝냈어요! 정말 수고 많았어요",
-                    subtext = if (tomorrowEvents.isNotEmpty()) {
-                        "내일 일정 ${tomorrowEvents.size}건만 가볍게 확인하고 편히 쉬세요."
-                    } else {
-                        "완벽한 하루였어요. 이제 푹 쉬세요."
-                    },
-                    toneLabel = "완벽 달성"
-                )
-                percent >= 70 -> TimeBriefingCopy(
-                    headline = "오늘 ${completed}/${total}개나 해냈어요! 아주 잘했어요",
-                    subtext = "남은 ${remaining}개만 가볍게 정리하면 오늘 목표 달성이에요.",
-                    toneLabel = "격려"
-                )
-                percent >= 40 -> TimeBriefingCopy(
-                    headline = "절반 가까이 처리했어요 (${percent}%)",
-                    subtext = "저녁 안에 남은 ${remaining}개 중 하나만 더 끝내 볼까요?",
-                    toneLabel = "마무리"
-                )
-                else -> TimeBriefingCopy(
-                    headline = "아직 ${remaining}개 남았어요 (${percent}%)",
-                    subtext = "잠들기 전에 꼭 끝낼 1~2개만 지금 바로 처리해 봐요!",
-                    toneLabel = "재촉"
-                )
-            }
-
-            TimeOfDaySlot.NIGHT -> when {
-                total == 0 -> TimeBriefingCopy(
-                    headline = "편안하게 하루를 마무리하세요",
-                    subtext = if (tomorrowEvents.isNotEmpty()) {
-                        "내일 일정 ${tomorrowEvents.size}건이 있어요. 준비물만 챙기고 푹 쉬세요."
-                    } else {
-                        "충분히 쉬고 내일을 준비하세요."
-                    },
-                    toneLabel = "밤"
-                )
-                remaining == 0 -> TimeBriefingCopy(
-                    headline = "오늘 목표 100% 달성! 푹 쉬어도 좋아요",
-                    subtext = if (tomorrowEvents.isNotEmpty()) {
-                        "내일 일정은 ${tomorrowEvents.size}건이에요. 오늘도 고생 많았어요."
-                    } else {
-                        "오늘도 고생 많았어요. 편안한 밤 보내세요."
-                    },
-                    toneLabel = "완료"
-                )
-                percent >= 70 -> TimeBriefingCopy(
-                    headline = "오늘 충분히 많이 해냈어요 (${percent}%)",
-                    subtext = "남은 ${remaining}개는 내일로 넘기고 푹 쉬세요.",
-                    toneLabel = "격려"
-                )
-                else -> TimeBriefingCopy(
-                    headline = "아직 ${remaining}개가 남아 있어요",
-                    subtext = "지금 10분만 써서 급한 일 하나만 끝내고 쉬어 볼까요?",
-                    toneLabel = "마감 재촉"
-                )
-            }
+        val parts = mutableListOf<String>()
+        when {
+            total == 0 -> parts += "등록된 할 일 없음"
+            remaining == 0 -> parts += "할 일 ${total}개 모두 완료"
+            else -> parts += "할 일 $completed/$total 완료 · 남은 ${remaining}개"
         }
+        if (lookAhead) {
+            if (tomorrowEvents.isNotEmpty()) parts += "내일 일정 ${tomorrowEvents.size}건"
+        } else if (events.isNotEmpty()) {
+            parts += "오늘 일정 ${events.size}건"
+        }
+
+        return TimeBriefingCopy(
+            headline = slot.greeting,
+            subtext = parts.joinToString(" · "),
+            toneLabel = "${slot.label} 브리핑",
+            umbrellaLine = buildUmbrellaReminder(weather)
+        )
+    }
+
+    /**
+     * 오늘 비(또는 눈) 예보가 있으면 우산을 챙기라는 한 줄 안내를 만든다. 없으면 null.
+     */
+    fun buildUmbrellaReminder(weather: WeatherInfo?): String? {
+        if (weather == null || !weather.isRainExpected()) return null
+        val kind = if (weather.isSnowExpected()) "눈" else "비"
+        val prob = weather.precipitationProbability
+        val probText = if (prob != null && prob > 0) " (강수 확률 ${prob}%)" else ""
+        return "오늘 $kind 예보가 있어요. 나갈 때 우산 챙기세요$probText"
     }
 
     /**

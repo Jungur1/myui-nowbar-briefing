@@ -10,32 +10,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,8 +40,6 @@ import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
-import com.jungur1.todobriefing.model.HomeSection
-import com.jungur1.todobriefing.model.WeatherRegion
 import com.jungur1.todobriefing.ui.components.GlassCard
 import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 import com.jungur1.todobriefing.updater.ReleaseInfo
@@ -92,21 +80,16 @@ fun SettingsScreen(
     onPickMorningAlarmTime: () -> Unit,
     onTestMorningAlarm: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
-    onRefreshWeather: () -> Unit,
     onSaveApiSyncAndPull: (url: String, authMode: BriefingAuthMode, bearer: String, cfId: String, cfSecret: String) -> Unit,
     onClearSyncSecrets: () -> Unit,
     onPickBriefingDocument: () -> Unit,
     onSyncBriefingNow: () -> Unit,
     onClearSyncedBriefing: () -> Unit,
-    onRequestNotificationPermission: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
-    onOpenPromotionSettings: () -> Unit,
-    onOpenChannelSettings: () -> Unit,
-    onOpenBatterySettings: () -> Unit,
-    onRefreshDiagnostics: () -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (ReleaseInfo) -> Unit,
-    onOpenUnknownSourcesSettings: () -> Unit
+    onOpenUnknownSourcesSettings: () -> Unit,
+    onBack: () -> Unit
 ) {
     var manualChip by remember(settings.manualChipText) { mutableStateOf(settings.manualChipText) }
     var manualTitle by remember(settings.manualTitle) { mutableStateOf(settings.manualTitle) }
@@ -124,207 +107,16 @@ fun SettingsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column {
-                Text(
-                    text = "설정 및 진단",
-                    color = palette.textPrimary,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "화면 구성, 아침 브리핑 알람, 칩 문구, 업데이트, Now Bar 승격 진단을 관리합니다.",
-                    color = palette.textSecondary,
-                    fontSize = 13.sp
-                )
-            }
-        }
-
-        // 0-1. 화면 구성 커스터마이징 (날씨 · 다음날 일정 토글 + 카드 순서)
-        item {
-            val orderedSections = HomeSection.normalizeOrder(settings.homeSectionOrder)
-            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("화면 구성 커스터마이징", palette)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "투두 중심으로 보고 싶은 카드만 켜고 순서를 자유롭게 바꿀 수 있습니다.",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                ToggleRow(
-                    title = "오늘 날씨 카드 표시",
-                    subtitle = "브리핑 화면에 현재 기온과 최저·최고 기온 카드를 표시합니다.",
-                    checked = settings.showWeather,
-                    palette = palette,
-                    onCheckedChange = { show ->
-                        onUpdateSettings { it.copy(showWeather = show) }
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                ToggleRow(
-                    title = "오늘 일정 카드 표시",
-                    subtitle = "캘린더와 연동된 오늘 일정을 브리핑 화면에 표시합니다.",
-                    checked = settings.showTodayEvents,
-                    palette = palette,
-                    onCheckedChange = { show ->
-                        onUpdateSettings { it.copy(showTodayEvents = show) }
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                ToggleRow(
-                    title = "내일 일정 카드 표시",
-                    subtitle = "다음날 예정된 일정을 미리 확인할 수 있는 카드를 표시합니다.",
-                    checked = settings.showTomorrowEvents,
-                    palette = palette,
-                    onCheckedChange = { show ->
-                        onUpdateSettings { it.copy(showTomorrowEvents = show) }
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                ToggleRow(
-                    title = "할 일 컴팩트 보기",
-                    subtitle = "할 일 카드 여백을 줄여 한 화면에 더 많은 투두를 표시합니다.",
-                    checked = settings.compactTodoLayout,
-                    palette = palette,
-                    onCheckedChange = { compact ->
-                        onUpdateSettings { it.copy(compactTodoLayout = compact) }
-                    }
-                )
-
-                if (settings.showWeather) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "기본 날씨 지역 (외부 브리핑에 날씨 없을 때)",
-                            color = palette.textSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        OutlinedButton(
-                            onClick = onRefreshWeather,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("갱신", fontSize = 11.sp)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        WeatherRegion.entries.forEach { region ->
-                            FilterChip(
-                                selected = settings.weatherRegion == region,
-                                onClick = {
-                                    onUpdateSettings { it.copy(weatherRegion = region) }
-                                    onRefreshWeather()
-                                },
-                                label = { Text(region.label, fontSize = 12.sp) }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "홈 카드 배치 순서",
-                        color = palette.textSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (orderedSections != HomeSection.defaultOrder) {
-                        OutlinedButton(
-                            onClick = {
-                                onUpdateSettings { it.copy(homeSectionOrder = HomeSection.defaultOrder) }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text("기본 순서", fontSize = 11.sp)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    orderedSections.forEachIndexed { index, section ->
-                        val isEnabled = when (section) {
-                            HomeSection.TODOS -> true
-                            HomeSection.WEATHER -> settings.showWeather
-                            HomeSection.TODAY_EVENTS -> settings.showTodayEvents
-                            HomeSection.TOMORROW_EVENTS -> settings.showTomorrowEvents
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${index + 1}. ${section.label}" + if (!isEnabled) " (숨김)" else "",
-                                color = if (isEnabled) palette.textPrimary else palette.textSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Row {
-                                IconButton(
-                                    onClick = {
-                                        if (index > 0) {
-                                            val nextOrder = orderedSections.toMutableList()
-                                            val item = nextOrder.removeAt(index)
-                                            nextOrder.add(index - 1, item)
-                                            onUpdateSettings { it.copy(homeSectionOrder = nextOrder) }
-                                        }
-                                    },
-                                    enabled = index > 0,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowUpward,
-                                        contentDescription = "위로 이동",
-                                        tint = if (index > 0) palette.accent else palette.textSecondary.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        if (index < orderedSections.lastIndex) {
-                                            val nextOrder = orderedSections.toMutableList()
-                                            val item = nextOrder.removeAt(index)
-                                            nextOrder.add(index + 1, item)
-                                            onUpdateSettings { it.copy(homeSectionOrder = nextOrder) }
-                                        }
-                                    },
-                                    enabled = index < orderedSections.lastIndex,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.ArrowDownward,
-                                        contentDescription = "아래로 이동",
-                                        tint = if (index < orderedSections.lastIndex) palette.accent else palette.textSecondary.copy(alpha = 0.35f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            SubScreenHeader(
+                title = "설정",
+                subtitle = "아침 알람, Now Bar 문구, 브리핑 연동, 업데이트를 관리합니다.",
+                palette = palette,
+                onBack = onBack
+            )
         }
 
         // 0-2. 아침 브리핑 알람 (원하는 시간에 브리핑 알람 대체)
@@ -915,119 +707,6 @@ fun SettingsScreen(
             }
         }
 
-        // 4. Live Update 실시간 진단
-        item {
-            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionHeader("Live Update 실시간 진단", palette)
-                    OutlinedButton(
-                        onClick = onRefreshDiagnostics,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text("새로고침", fontSize = 11.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                if (diagnostics == null) {
-                    Text("진단 정보를 불러오는 중...", color = palette.textSecondary, fontSize = 13.sp)
-                } else {
-                    DiagnosticRow(
-                        label = "기기 API / targetSdk",
-                        value = "API ${diagnostics.apiLevel} (Android ${diagnostics.releaseName}) / target ${diagnostics.targetSdk}",
-                        ok = diagnostics.apiSupported,
-                        palette = palette
-                    )
-                    DiagnosticRow(
-                        label = "알림 권한 / 앱 알림",
-                        value = "${if (diagnostics.hasPostNotificationPermission) "허용" else "거부"} · 활성화 ${diagnostics.areNotificationsEnabled}",
-                        ok = diagnostics.hasPostNotificationPermission && diagnostics.areNotificationsEnabled,
-                        palette = palette
-                    )
-                    DiagnosticRow(
-                        label = "알림 채널 중요도",
-                        value = diagnostics.channelImportanceLabel,
-                        ok = diagnostics.channelOkForPromotion,
-                        palette = palette
-                    )
-                    DiagnosticRow(
-                        label = "canPostPromotedNotifications()",
-                        value = diagnostics.canPostPromoted?.toString() ?: "N/A (API < 36)",
-                        ok = diagnostics.canPostPromoted == true,
-                        palette = palette
-                    )
-                    DiagnosticRow(
-                        label = "hasPromotableCharacteristics()",
-                        value = diagnostics.previewHasPromotableCharacteristics?.toString() ?: "N/A",
-                        ok = diagnostics.previewHasPromotableCharacteristics == true,
-                        palette = palette
-                    )
-                    DiagnosticRow(
-                        label = "실제 승격(FLAG_PROMOTED_ONGOING)",
-                        value = when {
-                            !diagnostics.isActiveNotificationPosted -> "게시된 알림 없음"
-                            diagnostics.isActuallyPromotedFlag == true -> "승격됨 (true)"
-                            diagnostics.isActuallyPromotedFlag == false -> "미승격 (false · 개발자 옵션 확인)"
-                            else -> "N/A (API < 36)"
-                        },
-                        ok = diagnostics.isActuallyPromotedFlag == true,
-                        palette = palette
-                    )
-                    DiagnosticRow(
-                        label = "배터리 최적화 제외",
-                        value = if (diagnostics.isIgnoringBatteryOptimizations) "제외됨 (권장)" else "제한 가능 (절전 해제 권장)",
-                        ok = diagnostics.isIgnoringBatteryOptimizations,
-                        palette = palette
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onRequestNotificationPermission,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("알림 권한 요청", fontSize = 12.sp)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenPromotionSettings,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("승격 설정 열기", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onOpenChannelSettings,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("채널 설정", fontSize = 12.sp)
-                    }
-                    OutlinedButton(
-                        onClick = onOpenBatterySettings,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("배터리 최적화 설정", fontSize = 12.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Galaxy S25(One UI 8) 사이드로드 빌드는 개발자 옵션 'Live notifications for all apps'를 켜야 Now Bar에 승격됩니다.",
-                    color = palette.textSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp
-                )
-            }
-        }
-
         // 5. 제품 타깃 및 개인정보 안내
         item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
@@ -1048,76 +727,5 @@ fun SettingsScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String, palette: TimeGlassPalette) {
-    Text(
-        text = title,
-        color = palette.textPrimary,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold
-    )
-}
-
-@Composable
-private fun ToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    palette: TimeGlassPalette,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                color = palette.textPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = subtitle,
-                color = palette.textSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun DiagnosticRow(
-    label: String,
-    value: String,
-    ok: Boolean,
-    palette: TimeGlassPalette
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            color = palette.textSecondary,
-            fontSize = 12.sp,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            color = if (ok) palette.success else palette.warning,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
     }
 }

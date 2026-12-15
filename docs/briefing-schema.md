@@ -55,6 +55,21 @@
 
 ---
 
+## 날씨 (`weather`, 선택)
+
+없으면 앱이 설정한 지역의 Open-Meteo 예보로 채운다. **비·눈 예보가 있으면 메인 브리핑에 우산 안내 한 줄이 붙는다**(날씨 카드를 숨겨도 표시).
+
+| 필드 | 타입 | 설명 | 호환 별칭 |
+| :--- | :--- | :--- | :--- |
+| `location` | string | 지역 이름 | `city`, `region` |
+| `condition` | string | 날씨 문구 (예: `"흐리고 오후 비"`) — 비·소나기·눈·뇌우 등이 들어 있으면 비 예보로 본다 | `summary`, `text`, `sky` |
+| `tempC` / `minTempC` / `maxTempC` | number | 현재·최저·최고 기온 | `temp`, `low`, `high` |
+| `detail` | string | 보조 문구 | `advice`, `note`, `message` |
+| `precipitationProbability` | number \| string | 오늘 최대 강수 확률(%, `"70%"`도 허용). 50% 이상이면 우산 안내 | `pop`, `precipProb`, `rainChance`, `rainProbability` |
+| `rainExpected` | boolean | 비 예보 여부를 직접 지정 | `rain`, `umbrella` |
+
+---
+
 ## 예시 파일
 
 전체 예시 JSON은 [`docs/briefing-schema.example.json`](briefing-schema.example.json)을 참고하세요.

@@ -7,9 +7,12 @@ import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.TimeOfDaySlot
+import com.jungur1.todobriefing.model.WeatherInfo
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -137,42 +140,76 @@ class BriefingEngineTest {
     }
 
     @Test
-    fun timeBasedBriefingMessage_adaptsToMorningBusyAndEveningCompletion() {
-        val busyMorningTodos = (1..6).map {
-            BriefingTodo("$it", "할 일 $it", isDone = false, isPriority = it <= 2)
+    fun timeBasedBriefingMessage_usesTimeSlotCopyWithoutDeadlineNudges() {
+        val pushyWords = listOf("재촉", "마감", "꼭", "속도", "지금 바로", "10분만", "쳐내")
+        val todoSets = listOf(
+            emptyList(),
+            (1..6).map { BriefingTodo("$it", "할 일 $it", isDone = false, isPriority = it <= 3) },
+            listOf(
+                BriefingTodo("1", "A", isDone = true),
+                BriefingTodo("2", "B", isDone = false),
+                BriefingTodo("3", "C", isDone = false),
+                BriefingTodo("4", "D", isDone = false)
+            ),
+            listOf(BriefingTodo("1", "A", isDone = true))
+        )
+        for (slot in TimeOfDaySlot.entries) {
+            for (todos in todoSets) {
+                val copy = BriefingEngine.buildTimeBasedBriefingMessage(slot = slot, todos = todos)
+                assertEquals(slot.greeting, copy.headline)
+                assertEquals("${slot.label} 브리핑", copy.toneLabel)
+                val all = copy.headline + copy.subtext + copy.toneLabel
+                pushyWords.forEach { word ->
+                    assertFalse("'$word' 문구가 남아 있음: $all", all.contains(word))
+                }
+            }
         }
-        val morningCopy = BriefingEngine.buildTimeBasedBriefingMessage(
+
+        val evening = BriefingEngine.buildTimeBasedBriefingMessage(
+            slot = TimeOfDaySlot.EVENING,
+            todos = todoSets[2]
+        )
+        assertTrue(evening.subtext.contains("1/4"))
+        assertTrue(evening.subtext.contains("남은 3개"))
+        assertNull(evening.umbrellaLine)
+    }
+
+    @Test
+    fun umbrellaReminder_appearsOnlyWhenRainIsForecast() {
+        val sunny = WeatherInfo(conditionText = "맑음", currentTempC = 3, precipitationProbability = 10, rainExpected = false)
+        assertNull(BriefingEngine.buildUmbrellaReminder(sunny))
+        assertNull(BriefingEngine.buildUmbrellaReminder(null))
+
+        val rainyByFlag = WeatherInfo(conditionText = "흐림", currentTempC = 8, precipitationProbability = 70, rainExpected = true)
+        val line = BriefingEngine.buildUmbrellaReminder(rainyByFlag)
+        assertNotNull(line)
+        assertTrue(line!!.contains("우산"))
+        assertTrue(line.contains("70%"))
+
+        val rainyByProbability = WeatherInfo(conditionText = "구름 조금", currentTempC = 8, precipitationProbability = 60)
+        assertNotNull(BriefingEngine.buildUmbrellaReminder(rainyByProbability))
+
+        val rainyByText = WeatherInfo(conditionText = "흐리고 오후에 비", currentTempC = 8)
+        assertNotNull(BriefingEngine.buildUmbrellaReminder(rainyByText))
+
+        val snowy = WeatherInfo(conditionText = "눈", currentTempC = -1)
+        assertTrue(BriefingEngine.buildUmbrellaReminder(snowy)!!.contains("눈 예보"))
+
+        val morning = BriefingEngine.buildTimeBasedBriefingMessage(
             slot = TimeOfDaySlot.MORNING,
-            todos = busyMorningTodos
+            todos = emptyList(),
+            weather = rainyByFlag
         )
-        assertTrue(morningCopy.headline.contains("6개"))
-        assertEquals("바쁜 아침", morningCopy.toneLabel)
+        assertEquals(line, morning.umbrellaLine)
+    }
 
-        val highCompletionTodos = listOf(
-            BriefingTodo("1", "A", isDone = true),
-            BriefingTodo("2", "B", isDone = true),
-            BriefingTodo("3", "C", isDone = true),
-            BriefingTodo("4", "D", isDone = false)
-        )
-        val eveningEncourage = BriefingEngine.buildTimeBasedBriefingMessage(
-            slot = TimeOfDaySlot.EVENING,
-            todos = highCompletionTodos
-        )
-        assertEquals("격려", eveningEncourage.toneLabel)
-        assertTrue(eveningEncourage.headline.contains("3/4"))
-
-        val lowCompletionTodos = listOf(
-            BriefingTodo("1", "A", isDone = true),
-            BriefingTodo("2", "B", isDone = false),
-            BriefingTodo("3", "C", isDone = false),
-            BriefingTodo("4", "D", isDone = false)
-        )
-        val eveningNudge = BriefingEngine.buildTimeBasedBriefingMessage(
-            slot = TimeOfDaySlot.EVENING,
-            todos = lowCompletionTodos
-        )
-        assertEquals("재촉", eveningNudge.toneLabel)
-        assertTrue(eveningNudge.headline.contains("3개"))
+    @Test
+    fun koreanLineBreak_joinsHangulInsideWordsOnly() {
+        val wrapped = KoreanLineBreak.keepWords("우산 챙기세요 (70%)")
+        val wj = KoreanLineBreak.WORD_JOINER
+        assertEquals("우${wj}산 챙${wj}기${wj}세${wj}요 (70%)", wrapped)
+        assertEquals("우산 챙기세요 (70%)", KoreanLineBreak.strip(wrapped))
+        assertEquals("abc def", KoreanLineBreak.keepWords("abc def"))
     }
 
     @Test

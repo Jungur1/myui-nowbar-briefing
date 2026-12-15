@@ -22,6 +22,8 @@ object BriefingFeedParser {
     private val CHECKBOX_REGEX = Regex("^\\[([ xX])]\\s*(.+)$")
     private val WIKILINK_REGEX = Regex("\\[\\[([^|\\]]+)(?:\\|([^\\]]+))?]]")
     private val MD_LINK_REGEX = Regex("\\[([^\\]]+)]\\(([^)]+)\\)")
+    private val BR_TAG_REGEX = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+    private val MULTI_SPACE_REGEX = Regex("[ \\t]{2,}")
 
     fun parse(
         rawContent: String,
@@ -487,6 +489,10 @@ object BriefingFeedParser {
                 val currentTemp = parseOptionalInt(raw, "tempC", "temp", "currentTempC", "temperature")
                 val minTemp = parseOptionalInt(raw, "minTempC", "minTemp", "low")
                 val maxTemp = parseOptionalInt(raw, "maxTempC", "maxTemp", "high")
+                val precipProb = parseOptionalInt(
+                    raw, "precipitationProbability", "precipProb", "rainChance", "rainProbability", "pop"
+                )?.coerceIn(0, 100)
+                val rainFlag = parseOptionalBoolean(raw, "rainExpected", "rain", "umbrella")
                 val info = WeatherInfo(
                     locationName = location,
                     conditionText = condition,
@@ -495,12 +501,29 @@ object BriefingFeedParser {
                     maxTempC = maxTemp,
                     detail = detail,
                     updatedAtMillis = nowMillis,
-                    sourceLabel = sourceLabel
+                    sourceLabel = sourceLabel,
+                    precipitationProbability = precipProb,
+                    rainExpected = rainFlag
                 )
                 if (info.hasData()) info else null
             }
             else -> null
         }
+    }
+
+    private fun parseOptionalBoolean(item: JSONObject, vararg keys: String): Boolean? {
+        for (key in keys) {
+            if (!item.has(key) || item.isNull(key)) continue
+            when (val value = item.opt(key)) {
+                is Boolean -> return value
+                is Number -> return value.toInt() != 0
+                is String -> when (value.trim().lowercase()) {
+                    "true", "yes", "y", "1", "예", "있음" -> return true
+                    "false", "no", "n", "0", "아니오", "없음" -> return false
+                }
+            }
+        }
+        return null
     }
 
     private fun parseOptionalInt(item: JSONObject, vararg keys: String): Int? {
@@ -509,7 +532,7 @@ object BriefingFeedParser {
             val value = item.opt(key)
             when (value) {
                 is Number -> return value.toDouble().toInt()
-                is String -> value.trim().removeSuffix("°C").removeSuffix("°").toDoubleOrNull()?.toInt()?.let { return it }
+                is String -> value.trim().removeSuffix("%").removeSuffix("°C").removeSuffix("°").trim().toDoubleOrNull()?.toInt()?.let { return it }
             }
         }
         return null
@@ -532,6 +555,9 @@ object BriefingFeedParser {
             match.groupValues[1]
         }
         return result
+            .replace("\\n", " ")
+            .replace(BR_TAG_REGEX, " ")
+            .replace(MULTI_SPACE_REGEX, " ")
             .replace("**", "")
             .replace("__", "")
             .replace("`", "")

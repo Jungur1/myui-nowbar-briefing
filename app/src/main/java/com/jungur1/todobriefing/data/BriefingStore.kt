@@ -478,6 +478,8 @@ class BriefingStore(private val context: Context) {
             put("detail", weather.detail)
             put("updatedAtMillis", weather.updatedAtMillis)
             put("sourceLabel", weather.sourceLabel)
+            weather.precipitationProbability?.let { put("precipitationProbability", it) }
+            weather.rainExpected?.let { put("rainExpected", it) }
         }.toString()
     }
 
@@ -493,7 +495,9 @@ class BriefingStore(private val context: Context) {
                 maxTempC = if (obj.has("maxTempC")) obj.optInt("maxTempC") else null,
                 detail = obj.optString("detail").trim(),
                 updatedAtMillis = obj.optLong("updatedAtMillis", 0L),
-                sourceLabel = obj.optString("sourceLabel").trim()
+                sourceLabel = obj.optString("sourceLabel").trim(),
+                precipitationProbability = if (obj.has("precipitationProbability")) obj.optInt("precipitationProbability") else null,
+                rainExpected = if (obj.has("rainExpected")) obj.optBoolean("rainExpected") else null
             )
             if (info.hasData()) info else null
         }.getOrNull()

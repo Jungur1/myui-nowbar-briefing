@@ -311,7 +311,8 @@ object LiveBriefingNotifier {
         val morningCopy = BriefingEngine.buildTimeBasedBriefingMessage(
             slot = TimeOfDaySlot.MORNING,
             todos = todos,
-            events = events
+            events = events,
+            weather = weather
         )
         val incomplete = todos
             .filter { !it.isDone }
@@ -327,6 +328,10 @@ object LiveBriefingNotifier {
             append(morningCopy.headline)
             append("\n")
             append(morningCopy.subtext)
+            morningCopy.umbrellaLine?.let {
+                append("\n☂ ")
+                append(it)
+            }
             if (settings.showWeather && weather != null && weather.hasData()) {
                 append("\n\n날씨: ")
                 append(weather.formatCompactSummary())

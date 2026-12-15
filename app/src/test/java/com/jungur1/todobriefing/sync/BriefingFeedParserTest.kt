@@ -257,4 +257,27 @@ class BriefingFeedParserTest {
         assertEquals(1, parsed.tomorrowEvents.size)
         assertEquals("알고리즘 기말고사", parsed.tomorrowEvents[0].title)
     }
+
+    @Test
+    fun parseJson_readsRainForecastFieldsForUmbrellaReminder() {
+        val json = """
+            {
+              "schemaVersion": "1.0.0",
+              "date": "2026-12-16",
+              "todos": [{ "text": "발표 준비", "done": false }],
+              "weather": {
+                "location": "서울",
+                "condition": "흐림",
+                "tempC": 6,
+                "pop": "70%",
+                "umbrella": true
+              }
+            }
+        """.trimIndent()
+
+        val weather = BriefingFeedParser.parse(json).getOrThrow().weather
+        assertEquals(70, weather?.precipitationProbability)
+        assertEquals(true, weather?.rainExpected)
+        assertEquals(true, weather?.isRainExpected())
+    }
 }

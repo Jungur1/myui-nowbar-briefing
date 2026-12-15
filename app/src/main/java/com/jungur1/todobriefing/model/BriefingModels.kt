@@ -33,7 +33,7 @@ enum class DisplayWindowPolicy(val label: String, val description: String) {
 enum class TimeOfDaySlot(val label: String, val greeting: String) {
     MORNING("오전", "좋은 아침이에요"),
     AFTERNOON("오후", "집중하기 좋은 오후예요"),
-    EVENING("저녁", "하루를 정리할 저녁이에요"),
+    EVENING("저녁", "하루를 정리하는 저녁이에요"),
     NIGHT("밤", "편안하게 마무리할 시간이에요")
 }
 
@@ -87,9 +87,41 @@ data class WeatherInfo(
     val maxTempC: Int? = null,
     val detail: String = "",
     val updatedAtMillis: Long = 0L,
-    val sourceLabel: String = ""
+    val sourceLabel: String = "",
+    /** 오늘 최대 강수 확률(%) — 모르면 null */
+    val precipitationProbability: Int? = null,
+    /** 예보 기준 비·눈 여부(오늘 하루 예보 코드 등) — 모르면 null */
+    val rainExpected: Boolean? = null
 ) {
     fun hasData(): Boolean = conditionText.isNotBlank() || currentTempC != null
+
+    /**
+     * 오늘 비(또는 눈) 예보가 있는지 판단한다.
+     * - 예보 플래그가 true 이거나
+     * - 최대 강수 확률이 [RAIN_PROBABILITY_THRESHOLD]% 이상이거나
+     * - 날씨 문구에 비·소나기·눈·뇌우 등의 표현이 있으면 비 예보로 본다.
+     */
+    fun isRainExpected(): Boolean {
+        if (rainExpected == true) return true
+        val prob = precipitationProbability
+        if (prob != null && prob >= RAIN_PROBABILITY_THRESHOLD) return true
+        val text = conditionText.lowercase()
+        return RAIN_KEYWORDS.any { text.contains(it) }
+    }
+
+    fun isSnowExpected(): Boolean {
+        val text = conditionText.lowercase()
+        return SNOW_KEYWORDS.any { text.contains(it) }
+    }
+
+    companion object {
+        const val RAIN_PROBABILITY_THRESHOLD = 50
+        private val RAIN_KEYWORDS = listOf(
+            "비", "소나기", "이슬비", "뇌우", "천둥", "눈", "진눈깨비",
+            "rain", "shower", "drizzle", "thunder", "snow", "sleet"
+        )
+        private val SNOW_KEYWORDS = listOf("눈", "진눈깨비", "snow", "sleet")
+    }
 
     fun formatCompactSummary(): String {
         val parts = mutableListOf<String>()
@@ -106,7 +138,9 @@ data class WeatherInfo(
 data class TimeBriefingCopy(
     val headline: String,
     val subtext: String,
-    val toneLabel: String
+    val toneLabel: String,
+    /** 비 예보 시 우산 안내 한 줄 (없으면 null) */
+    val umbrellaLine: String? = null
 )
 
 enum class BriefingAuthMode(val label: String) {

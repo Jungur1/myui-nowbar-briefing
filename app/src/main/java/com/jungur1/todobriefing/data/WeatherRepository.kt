@@ -23,7 +23,7 @@ object WeatherRepository {
             val urlStr = "https://api.open-meteo.com/v1/forecast" +
                 "?latitude=${region.latitude}&longitude=${region.longitude}" +
                 "&current=temperature_2m,weather_code" +
-                "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
                 "&timezone=Asia%2FSeoul&forecast_days=1"
 
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -53,9 +53,15 @@ object WeatherRepository {
                 val precipProb = daily?.optJSONArray("precipitation_probability_max")
                     ?.optInt(0, -1)?.takeIf { it >= 0 }
 
+                val dailyCode = daily?.optJSONArray("weather_code")?.optInt(0, -1) ?: -1
+
                 val condition = describeWmoCode(weatherCode)
+                val rainExpected = isPrecipitationCode(dailyCode) || isPrecipitationCode(weatherCode)
                 val detail = buildString {
-                    if (precipProb != null && precipProb >= 30) {
+                    if (rainExpected && dailyCode >= 0 && dailyCode != weatherCode) {
+                        append("오늘 ${describeWmoCode(dailyCode)} 예보")
+                        if (precipProb != null) append(" · 강수 확률 최대 ${precipProb}%")
+                    } else if (precipProb != null && precipProb >= 30) {
                         append("강수 확률 최대 ${precipProb}%")
                     } else if (minTemp != null && maxTemp != null && (maxTemp - minTemp) >= 10) {
                         append("일교차가 커서 겉옷을 챙기면 좋아요")
@@ -72,13 +78,18 @@ object WeatherRepository {
                     maxTempC = maxTemp,
                     detail = detail,
                     updatedAtMillis = nowMillis,
-                    sourceLabel = "Open-Meteo"
+                    sourceLabel = "Open-Meteo",
+                    precipitationProbability = precipProb,
+                    rainExpected = rainExpected
                 )
             } finally {
                 conn.disconnect()
             }
         }
     }
+
+    /** WMO 코드가 비·눈·소나기·뇌우 등 강수 계열인지 */
+    internal fun isPrecipitationCode(code: Int): Boolean = code in 51..67 || code in 71..86 || code in 95..99
 
     internal fun describeWmoCode(code: Int): String {
         return when (code) {

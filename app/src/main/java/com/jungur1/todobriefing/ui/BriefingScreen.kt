@@ -25,6 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Umbrella
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -37,6 +42,9 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -50,11 +58,11 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jungur1.todobriefing.LiveDiagnostics
 import com.jungur1.todobriefing.domain.BriefingEngine
+import com.jungur1.todobriefing.domain.KoreanLineBreak
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
@@ -103,10 +112,11 @@ fun BriefingScreen(
     onDeleteTodo: (String) -> Unit,
     onAddTodo: (String, Boolean) -> Unit,
     onAddBulkTodos: (String) -> Unit,
-    onOpenSettingsDiagnostics: () -> Unit
+    onOpenScreen: (AppScreen) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     var showAddSheet by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
     val nowMillis = System.currentTimeMillis()
     val dateLabel = remember(nowMillis) {
@@ -124,12 +134,13 @@ fun BriefingScreen(
     val remainingCount = todos.size - completedCount
     val priorityRemaining = todos.count { !it.isDone && it.isPriority }
 
-    val timeCopy = remember(palette.slot, todos, events, tomorrowEvents) {
+    val timeCopy = remember(palette.slot, todos, events, tomorrowEvents, weather) {
         BriefingEngine.buildTimeBasedBriefingMessage(
             slot = palette.slot,
             todos = todos,
             events = events,
-            tomorrowEvents = tomorrowEvents
+            tomorrowEvents = tomorrowEvents,
+            weather = weather
         )
     }
     val chipPreview = remember(todos, events, settings, nowMillis, syncedSnapshot.chipText) {
@@ -184,7 +195,7 @@ fun BriefingScreen(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = timeCopy.headline,
+                        text = kw(timeCopy.headline),
                         color = palette.textPrimary,
                         fontSize = 21.sp,
                         fontWeight = FontWeight.Bold,
@@ -192,7 +203,7 @@ fun BriefingScreen(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = timeCopy.subtext,
+                        text = kw(timeCopy.subtext),
                         color = palette.textSecondary,
                         fontSize = 13.sp,
                         lineHeight = 18.sp
@@ -202,24 +213,9 @@ fun BriefingScreen(
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onRefreshNow,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(palette.accentSoft)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "지금 동기화",
-                            tint = palette.accent,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
                     Row(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -246,6 +242,93 @@ fun BriefingScreen(
                             fontWeight = FontWeight.Bold
                         )
                     }
+
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(palette.accentSoft)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "메뉴 (설정 · 진단 · 배치)",
+                                tint = palette.accent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("지금 새로고침") },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onRefreshNow()
+                                }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("배치 커스터마이징") },
+                                leadingIcon = { Icon(Icons.Rounded.Dashboard, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenScreen(AppScreen.LAYOUT)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("설정") },
+                                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenScreen(AppScreen.SETTINGS)
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("진단") },
+                                leadingIcon = { Icon(Icons.Rounded.MonitorHeart, contentDescription = null) },
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenScreen(AppScreen.DIAGNOSTICS)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1-1. 비 예보 시 우산 안내 (날씨 카드 표시 여부와 무관하게 브리핑에 포함)
+        timeCopy.umbrellaLine?.let { umbrella ->
+            item(key = "umbrella") {
+                GlassCard(
+                    palette = palette,
+                    reduceTransparency = reduceTransparency,
+                    cornerRadius = 18.dp,
+                    contentPadding = 12.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Umbrella,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = kw(umbrella),
+                            color = palette.textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            lineHeight = 19.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -258,7 +341,7 @@ fun BriefingScreen(
                     reduceTransparency = reduceTransparency,
                     cornerRadius = 18.dp,
                     contentPadding = 12.dp,
-                    modifier = Modifier.clickable(onClick = onOpenSettingsDiagnostics)
+                    modifier = Modifier.clickable { onOpenScreen(AppScreen.DIAGNOSTICS) }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +354,7 @@ fun BriefingScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "Now Bar 승격 또는 알림 권한 설정이 필요해요. 탭해서 바로 해결하기",
+                            text = kw("Now Bar 승격 또는 알림 권한 설정이 필요해요. 탭해서 진단 열기"),
                             color = palette.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -374,11 +457,10 @@ fun BriefingScreen(
                         else -> "남은 할 일 ${remainingCount}건"
                     }
                     Text(
-                        text = "$statusSummary · $lastSyncLabel",
+                        text = kw("$statusSummary · $lastSyncLabel"),
                         color = palette.textSecondary,
                         fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 15.sp,
                         modifier = Modifier.weight(1f)
                     )
                     if (settings.morningAlarmEnabled) {
@@ -553,7 +635,7 @@ private fun LazyListScope.todoSectionItems(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "우측 상단 '할 일 추가'로 오늘 할 일을 넣으면 완료할 때마다 Now Bar 진행률이 올라가요.",
+                    text = kw("'할 일 추가'로 오늘 할 일을 넣으면 완료할 때마다 Now Bar 진행률이 올라가요."),
                     color = palette.textSecondary,
                     fontSize = 13.sp
                 )
@@ -589,7 +671,7 @@ private fun LazyListScope.todoSectionItems(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onToggleTodo(todo.id) },
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     Icon(
                         imageVector = if (todo.isDone) {
@@ -604,7 +686,7 @@ private fun LazyListScope.todoSectionItems(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = todo.title,
+                            text = kw(todo.title),
                             color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
                             fontSize = if (compact) 14.sp else 15.sp,
                             fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
@@ -756,9 +838,10 @@ private fun WeatherSectionCard(
             if (weather.detail.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = weather.detail,
+                    text = kw(weather.detail),
                     color = palette.textSecondary,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
                 )
             }
         }
@@ -820,7 +903,7 @@ private fun EventsSectionCard(
 
         if (events.isEmpty() && !hasCalendarPermission) {
             Text(
-                text = "기기에 동기화된 캘린더를 읽거나 설정에서 브리핑 파일을 연동하면 일정이 자동으로 채워져요.",
+                text = kw("기기에 동기화된 캘린더를 읽거나 설정에서 브리핑 파일을 연동하면 일정이 자동으로 채워져요."),
                 color = palette.textSecondary,
                 fontSize = 13.sp
             )
@@ -873,12 +956,13 @@ private fun EventsSectionCard(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = event.title,
+                                text = kw(event.title),
                                 color = if (isPassed) palette.textSecondary else palette.textPrimary,
                                 fontSize = 14.sp,
                                 fontWeight = if (isOngoing) FontWeight.Bold else FontWeight.Medium,
                                 textDecoration = if (isPassed) TextDecoration.LineThrough else TextDecoration.None,
-                                maxLines = 1,
+                                lineHeight = 19.sp,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             if (!event.location.isNullOrBlank()) {
@@ -979,3 +1063,6 @@ private fun AddTodoBottomSheet(
         }
     }
 }
+
+/** 한국어 어절 단위 줄바꿈 (단어 중간에서 끊기지 않게) */
+private fun kw(text: String): String = KoreanLineBreak.keepWords(text)

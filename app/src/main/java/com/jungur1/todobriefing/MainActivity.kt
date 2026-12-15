@@ -11,46 +11,47 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.LineBreak
 import androidx.lifecycle.lifecycleScope
 import com.jungur1.todobriefing.data.BriefingStore
 import com.jungur1.todobriefing.data.CalendarRepository
 import com.jungur1.todobriefing.data.StoredBriefingState
 import com.jungur1.todobriefing.domain.BriefingEngine
-import com.jungur1.todobriefing.model.BriefingAuthMode
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.scheduler.BriefingScheduler
 import com.jungur1.todobriefing.sync.BriefingSyncOutcome
 import com.jungur1.todobriefing.sync.BriefingSyncSecretStore
+import com.jungur1.todobriefing.ui.AppScreen
 import com.jungur1.todobriefing.ui.BriefingScreen
+import com.jungur1.todobriefing.ui.DiagnosticsScreen
+import com.jungur1.todobriefing.ui.LayoutCustomizeScreen
 import com.jungur1.todobriefing.ui.BriefingSyncUiState
 import com.jungur1.todobriefing.ui.SettingsScreen
 import com.jungur1.todobriefing.ui.UpdaterUiState
-import com.jungur1.todobriefing.ui.components.FloatingGlassTabBar
 import com.jungur1.todobriefing.ui.components.LiquidGlassBackground
 import com.jungur1.todobriefing.ui.theme.TimePalettes
 import com.jungur1.todobriefing.updater.GitHubReleaseUpdater
@@ -144,7 +145,10 @@ class MainActivity : ComponentActivity() {
             val stored by store.stateFlow.collectAsState(
                 initial = StoredBriefingState(emptyList(), BriefingSettings())
             )
-            var selectedTab by remember { mutableIntStateOf(0) }
+            var currentScreen by rememberSaveable { mutableStateOf(AppScreen.BRIEFING) }
+            BackHandler(enabled = currentScreen != AppScreen.BRIEFING) {
+                currentScreen = AppScreen.BRIEFING
+            }
 
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             val timeSlot = BriefingEngine.resolveTimeOfDaySlot(hour)
@@ -173,6 +177,16 @@ class MainActivity : ComponentActivity() {
             val effectiveWeather = stored.syncedSnapshot.weather ?: stored.cachedWeather
 
             MaterialTheme(colorScheme = colorScheme) {
+                // 한국어 줄바꿈: 어절(띄어쓰기) 단위로 줄을 나누고 문단 품질 줄바꿈을 쓴다.
+                ProvideTextStyle(
+                    LocalTextStyle.current.copy(
+                        lineBreak = LineBreak(
+                            strategy = LineBreak.Strategy.HighQuality,
+                            strictness = LineBreak.Strictness.Strict,
+                            wordBreak = LineBreak.WordBreak.Phrase
+                        )
+                    )
+                ) {
                 LiquidGlassBackground(
                     palette = palette,
                     reduceTransparency = effectiveReduceTransparency
@@ -182,8 +196,8 @@ class MainActivity : ComponentActivity() {
                             .fillMaxSize()
                             .windowInsetsPadding(WindowInsets.safeDrawing)
                     ) {
-                        if (selectedTab == 0) {
-                            BriefingScreen(
+                        when (currentScreen) {
+                            AppScreen.BRIEFING -> BriefingScreen(
                                 todos = stored.todos,
                                 events = mergedEvents,
                                 tomorrowEvents = mergedTomorrowEvents,
@@ -255,12 +269,52 @@ class MainActivity : ComponentActivity() {
                                         syncNow(forceIfDismissed = false)
                                     }
                                 },
-                                onOpenSettingsDiagnostics = {
-                                    selectedTab = 1
+                                onOpenScreen = { screen ->
+                                    currentScreen = screen
+                                    if (screen == AppScreen.DIAGNOSTICS) refreshDiagnosticsOnly()
                                 }
                             )
-                        } else {
-                            SettingsScreen(
+
+                            AppScreen.LAYOUT -> LayoutCustomizeScreen(
+                                settings = stored.settings,
+                                palette = palette,
+                                reduceTransparency = effectiveReduceTransparency,
+                                onUpdateSettings = { transform ->
+                                    lifecycleScope.launch {
+                                        store.updateSettings(transform)
+                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                    }
+                                },
+                                onRefreshWeather = {
+                                    refreshWeatherNow(showToast = true)
+                                },
+                                onBack = { currentScreen = AppScreen.BRIEFING }
+                            )
+
+                            AppScreen.DIAGNOSTICS -> DiagnosticsScreen(
+                                diagnostics = diagnosticsState,
+                                palette = palette,
+                                reduceTransparency = effectiveReduceTransparency,
+                                onRequestNotificationPermission = {
+                                    requestNotificationPermission()
+                                },
+                                onOpenPromotionSettings = {
+                                    openPromotionSettings()
+                                },
+                                onOpenChannelSettings = {
+                                    openChannelSettings()
+                                },
+                                onOpenBatterySettings = {
+                                    openBatterySettings()
+                                },
+                                onRefreshDiagnostics = {
+                                    refreshDiagnosticsOnly()
+                                    Toast.makeText(this@MainActivity, "진단 정보를 새로고침했습니다.", Toast.LENGTH_SHORT).show()
+                                },
+                                onBack = { currentScreen = AppScreen.BRIEFING }
+                            )
+
+                            AppScreen.SETTINGS -> SettingsScreen(
                                 settings = stored.settings,
                                 diagnostics = diagnosticsState,
                                 updaterState = updaterUiState,
@@ -290,9 +344,6 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenExactAlarmSettings = {
                                     openExactAlarmSettings()
-                                },
-                                onRefreshWeather = {
-                                    refreshWeatherNow(showToast = true)
                                 },
                                 onSaveApiSyncAndPull = { url, authMode, bearer, cfId, cfSecret ->
                                     lifecycleScope.launch {
@@ -328,24 +379,8 @@ class MainActivity : ComponentActivity() {
                                         Toast.makeText(this@MainActivity, "연동된 브리핑 데이터를 초기화했습니다.", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onRequestNotificationPermission = {
-                                    requestNotificationPermission()
-                                },
                                 onRequestCalendarPermission = {
                                     requestCalendarPermission()
-                                },
-                                onOpenPromotionSettings = {
-                                    openPromotionSettings()
-                                },
-                                onOpenChannelSettings = {
-                                    openChannelSettings()
-                                },
-                                onOpenBatterySettings = {
-                                    openBatterySettings()
-                                },
-                                onRefreshDiagnostics = {
-                                    refreshDiagnosticsOnly()
-                                    Toast.makeText(this@MainActivity, "진단 정보를 새로고침했습니다.", Toast.LENGTH_SHORT).show()
                                 },
                                 onCheckUpdate = {
                                     checkGitHubUpdate()
@@ -355,21 +390,12 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onOpenUnknownSourcesSettings = {
                                     openUnknownSourcesSettings()
-                                }
+                                },
+                                onBack = { currentScreen = AppScreen.BRIEFING }
                             )
                         }
-
-                        FloatingGlassTabBar(
-                            selectedTab = selectedTab,
-                            onSelectTab = { selectedTab = it },
-                            palette = palette,
-                            reduceTransparency = effectiveReduceTransparency,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
-                                .padding(bottom = 14.dp)
-                        )
                     }
+                }
                 }
             }
         }

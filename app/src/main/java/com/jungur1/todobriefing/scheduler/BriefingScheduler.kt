@@ -156,7 +156,7 @@ object BriefingScheduler {
         val store = BriefingStore(appContext)
         val state = store.getState()
         val settings = state.settings
-        if (!settings.showWeather) return null
+        // 날씨 카드를 숨겨도 비 예보(우산 안내)는 브리핑에 넣어야 하므로 날씨는 항상 갱신한다.
 
         val syncedWeather = state.syncedSnapshot.weather
         if (syncedWeather != null && syncedWeather.hasData()) {
@@ -310,7 +310,7 @@ object BriefingScheduler {
         val calendarEvents = CalendarRepository.loadTodayEvents(appContext, nowMillis)
         val events = BriefingEngine.mergeEvents(calendarEvents, state.syncedSnapshot.events)
 
-        if (settings.showWeather && state.syncedSnapshot.weather == null) {
+        if (state.syncedSnapshot.weather == null) {
             runCatching { refreshWeatherIfNeeded(appContext, force = false, nowMillis = nowMillis) }
         }
 
