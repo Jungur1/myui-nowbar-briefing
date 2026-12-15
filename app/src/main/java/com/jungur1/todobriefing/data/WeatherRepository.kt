@@ -31,6 +31,7 @@ object WeatherRepository {
                 "?latitude=$latitude&longitude=$longitude" +
                 "&current=temperature_2m,weather_code" +
                 "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
+                "&hourly=precipitation_probability" +
                 "&timezone=Asia%2FSeoul&forecast_days=1"
 
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
@@ -59,6 +60,25 @@ object WeatherRepository {
                     ?.optDouble(0, Double.NaN)?.takeIf { !it.isNaN() }?.roundToInt()
                 val precipProb = daily?.optJSONArray("precipitation_probability_max")
                     ?.optInt(0, -1)?.takeIf { it >= 0 }
+                // 일 최대값이 어느 시간대인지 함께 보여줘 "지금 100%"로 오해하지 않게 한다.
+                val hourlyProbs = root.optJSONObject("hourly")
+                    ?.optJSONArray("precipitation_probability")
+                val hourlyTimes = root.optJSONObject("hourly")?.optJSONArray("time")
+                var peakHour: Int? = null
+                if (hourlyProbs != null && precipProb != null) {
+                    for (i in 0 until hourlyProbs.length()) {
+                        if (hourlyProbs.optInt(i, -1) >= precipProb) {
+                            peakHour = hourlyTimes?.optString(i)
+                                ?.substringAfter('T')?.substringBefore(':')?.toIntOrNull()
+                            break
+                        }
+                    }
+                }
+                val precipLabel = if (peakHour != null) {
+                    "강수 확률 최대 ${precipProb}% (${peakHour}시부터)"
+                } else {
+                    "강수 확률 최대 ${precipProb}%"
+                }
 
                 val dailyCode = daily?.optJSONArray("weather_code")?.optInt(0, -1) ?: -1
 
@@ -67,9 +87,9 @@ object WeatherRepository {
                 val detail = buildString {
                     if (rainExpected && dailyCode >= 0 && dailyCode != weatherCode) {
                         append("오늘 ${describeWmoCode(dailyCode)} 예보")
-                        if (precipProb != null) append(" · 강수 확률 최대 ${precipProb}%")
+                        if (precipProb != null) append(" · $precipLabel")
                     } else if (precipProb != null && precipProb >= 30) {
-                        append("강수 확률 최대 ${precipProb}%")
+                        append(precipLabel)
                     } else if (minTemp != null && maxTemp != null && (maxTemp - minTemp) >= 10) {
                         append("일교차가 커서 겉옷을 챙기면 좋아요")
                     } else {
