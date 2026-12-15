@@ -43,6 +43,72 @@ enum class BriefingSyncSourceMode(val label: String, val description: String) {
     DOCUMENT_FILE("Drive · 파일", "Google Drive 또는 로컬 .json/.md 파일 연동")
 }
 
+enum class HomeSection(val label: String, val description: String) {
+    TODOS("오늘 할 일", "할 일 체크리스트와 완료 진행"),
+    WEATHER("오늘 날씨", "현재 기온과 최저·최고 기온"),
+    TODAY_EVENTS("오늘 일정", "캘린더와 연동된 오늘 일정"),
+    TOMORROW_EVENTS("내일 일정", "다음날 예정된 일정 미리보기");
+
+    companion object {
+        val defaultOrder: List<HomeSection> = listOf(
+            TODOS,
+            WEATHER,
+            TODAY_EVENTS,
+            TOMORROW_EVENTS
+        )
+
+        fun normalizeOrder(raw: List<HomeSection>): List<HomeSection> {
+            val distinct = raw.distinct().toMutableList()
+            for (section in defaultOrder) {
+                if (section !in distinct) {
+                    distinct += section
+                }
+            }
+            return distinct
+        }
+    }
+}
+
+enum class WeatherRegion(val label: String, val latitude: Double, val longitude: Double) {
+    SEOUL("서울", 37.5665, 126.9780),
+    SUWON("수원·경기", 37.2636, 127.0286),
+    INCHEON("인천", 37.4563, 126.7052),
+    BUSAN("부산", 35.1796, 129.0756),
+    DAEGU("대구", 35.8714, 128.6014),
+    DAEJEON("대전", 36.3504, 127.3845),
+    GWANGJU("광주", 35.1595, 126.8526)
+}
+
+data class WeatherInfo(
+    val locationName: String = "서울",
+    val conditionText: String = "",
+    val currentTempC: Int? = null,
+    val minTempC: Int? = null,
+    val maxTempC: Int? = null,
+    val detail: String = "",
+    val updatedAtMillis: Long = 0L,
+    val sourceLabel: String = ""
+) {
+    fun hasData(): Boolean = conditionText.isNotBlank() || currentTempC != null
+
+    fun formatCompactSummary(): String {
+        val parts = mutableListOf<String>()
+        if (locationName.isNotBlank()) parts += locationName
+        if (conditionText.isNotBlank()) parts += conditionText
+        if (currentTempC != null) parts += "${currentTempC}°"
+        if (minTempC != null && maxTempC != null) {
+            parts += "(${minTempC}°/${maxTempC}°)"
+        }
+        return parts.joinToString(" ")
+    }
+}
+
+data class TimeBriefingCopy(
+    val headline: String,
+    val subtext: String,
+    val toneLabel: String
+)
+
 enum class BriefingAuthMode(val label: String) {
     NONE("인증 없음"),
     BEARER_TOKEN("Bearer 토큰"),
@@ -69,7 +135,17 @@ data class BriefingSettings(
     val syncDocumentUri: String = "",
     val syncDocumentName: String = "",
     val lastBriefingSyncAt: Long = 0L,
-    val lastBriefingSyncStatus: String = ""
+    val lastBriefingSyncStatus: String = "",
+    val showWeather: Boolean = true,
+    val showTodayEvents: Boolean = true,
+    val showTomorrowEvents: Boolean = true,
+    val compactTodoLayout: Boolean = false,
+    val homeSectionOrder: List<HomeSection> = HomeSection.defaultOrder,
+    val weatherRegion: WeatherRegion = WeatherRegion.SEOUL,
+    val morningAlarmEnabled: Boolean = false,
+    val morningAlarmHour: Int = 7,
+    val morningAlarmMinute: Int = 30,
+    val morningAlarmPlaySound: Boolean = true
 ) {
     companion object {
         const val DEFAULT_GITHUB_REPO = "Jungur1/myui-nowbar-briefing"
@@ -92,7 +168,9 @@ data class ParsedBriefing(
     val todos: List<SyncedBriefingTodo>,
     val events: List<CalendarEvent>,
     val title: String = "",
-    val chipText: String = ""
+    val chipText: String = "",
+    val tomorrowEvents: List<CalendarEvent> = emptyList(),
+    val weather: WeatherInfo? = null
 )
 
 data class SyncedBriefingSnapshot(
@@ -101,7 +179,9 @@ data class SyncedBriefingSnapshot(
     val summaryLines: List<String> = emptyList(),
     val events: List<CalendarEvent> = emptyList(),
     val title: String = "",
-    val chipText: String = ""
+    val chipText: String = "",
+    val tomorrowEvents: List<CalendarEvent> = emptyList(),
+    val weather: WeatherInfo? = null
 )
 
 data class BriefingPayload(

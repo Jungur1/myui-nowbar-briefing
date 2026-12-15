@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -16,8 +17,11 @@ import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
+import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.ParsedBriefing
 import com.jungur1.todobriefing.model.SyncedBriefingSnapshot
+import com.jungur1.todobriefing.model.WeatherInfo
+import com.jungur1.todobriefing.model.WeatherRegion
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -32,7 +36,8 @@ private val Context.briefingDataStore: DataStore<Preferences> by preferencesData
 data class StoredBriefingState(
     val todos: List<BriefingTodo>,
     val settings: BriefingSettings,
-    val syncedSnapshot: SyncedBriefingSnapshot = SyncedBriefingSnapshot()
+    val syncedSnapshot: SyncedBriefingSnapshot = SyncedBriefingSnapshot(),
+    val cachedWeather: WeatherInfo? = null
 )
 
 class BriefingStore(private val context: Context) {
@@ -61,6 +66,17 @@ class BriefingStore(private val context: Context) {
         val LAST_BRIEFING_SYNC_AT = longPreferencesKey("last_briefing_sync_at")
         val LAST_BRIEFING_SYNC_STATUS = stringPreferencesKey("last_briefing_sync_status")
         val SYNCED_SNAPSHOT_JSON = stringPreferencesKey("synced_snapshot_json")
+        val SHOW_WEATHER = booleanPreferencesKey("show_weather")
+        val SHOW_TODAY_EVENTS = booleanPreferencesKey("show_today_events")
+        val SHOW_TOMORROW_EVENTS = booleanPreferencesKey("show_tomorrow_events")
+        val COMPACT_TODO_LAYOUT = booleanPreferencesKey("compact_todo_layout")
+        val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
+        val WEATHER_REGION = stringPreferencesKey("weather_region")
+        val MORNING_ALARM_ENABLED = booleanPreferencesKey("morning_alarm_enabled")
+        val MORNING_ALARM_HOUR = intPreferencesKey("morning_alarm_hour")
+        val MORNING_ALARM_MINUTE = intPreferencesKey("morning_alarm_minute")
+        val MORNING_ALARM_PLAY_SOUND = booleanPreferencesKey("morning_alarm_play_sound")
+        val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
     }
 
     val stateFlow: Flow<StoredBriefingState> = context.briefingDataStore.data.map { prefs ->
@@ -210,6 +226,22 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.SYNC_DOCUMENT_NAME] = next.syncDocumentName.trim()
             prefs[Keys.LAST_BRIEFING_SYNC_AT] = next.lastBriefingSyncAt
             prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = next.lastBriefingSyncStatus
+            prefs[Keys.SHOW_WEATHER] = next.showWeather
+            prefs[Keys.SHOW_TODAY_EVENTS] = next.showTodayEvents
+            prefs[Keys.SHOW_TOMORROW_EVENTS] = next.showTomorrowEvents
+            prefs[Keys.COMPACT_TODO_LAYOUT] = next.compactTodoLayout
+            prefs[Keys.HOME_SECTION_ORDER] = HomeSection.normalizeOrder(next.homeSectionOrder).joinToString(",") { it.name }
+            prefs[Keys.WEATHER_REGION] = next.weatherRegion.name
+            prefs[Keys.MORNING_ALARM_ENABLED] = next.morningAlarmEnabled
+            prefs[Keys.MORNING_ALARM_HOUR] = next.morningAlarmHour.coerceIn(0, 23)
+            prefs[Keys.MORNING_ALARM_MINUTE] = next.morningAlarmMinute.coerceIn(0, 59)
+            prefs[Keys.MORNING_ALARM_PLAY_SOUND] = next.morningAlarmPlaySound
+        }
+    }
+
+    suspend fun saveCachedWeather(weather: WeatherInfo) {
+        context.briefingDataStore.edit { prefs ->
+            prefs[Keys.CACHED_WEATHER_JSON] = encodeWeather(weather)
         }
     }
 
@@ -231,12 +263,14 @@ class BriefingStore(private val context: Context) {
                 summaryLines = parsed.summaryLines,
                 events = parsed.events,
                 title = parsed.title,
-                chipText = parsed.chipText
+                chipText = parsed.chipText,
+                tomorrowEvents = parsed.tomorrowEvents,
+                weather = parsed.weather
             )
             prefs[Keys.SYNCED_SNAPSHOT_JSON] = encodeSnapshot(snapshot)
             prefs[Keys.LAST_BRIEFING_SYNC_AT] = nowMillis
             prefs[Keys.LAST_BRIEFING_SYNC_STATUS] =
-                "동기화 성공 (${parsed.sourceLabel} · 핵심 ${parsed.summaryLines.size}줄 · 할 일 ${parsed.todos.size}건 · 일정 ${parsed.events.size}건)"
+                "동기화 성공 (${parsed.sourceLabel} · 할 일 ${parsed.todos.size}건 · 일정 ${parsed.events.size}건)"
         }
     }
 
@@ -268,6 +302,20 @@ class BriefingStore(private val context: Context) {
             ?.let { runCatching { BriefingAuthMode.valueOf(it) }.getOrNull() }
             ?: BriefingAuthMode.NONE
 
+        val sectionOrderRaw = prefs[Keys.HOME_SECTION_ORDER].orEmpty()
+        val parsedSectionOrder = if (sectionOrderRaw.isBlank()) {
+            HomeSection.defaultOrder
+        } else {
+            HomeSection.normalizeOrder(
+                sectionOrderRaw.split(",").mapNotNull { token ->
+                    runCatching { HomeSection.valueOf(token.trim()) }.getOrNull()
+                }
+            )
+        }
+        val weatherRegion = prefs[Keys.WEATHER_REGION]
+            ?.let { runCatching { WeatherRegion.valueOf(it) }.getOrNull() }
+            ?: WeatherRegion.SEOUL
+
         val settings = BriefingSettings(
             isLiveEnabled = prefs[Keys.IS_LIVE_ENABLED] ?: true,
             chipFormat = chipFormat,
@@ -288,10 +336,26 @@ class BriefingStore(private val context: Context) {
             syncDocumentUri = prefs[Keys.SYNC_DOCUMENT_URI].orEmpty(),
             syncDocumentName = prefs[Keys.SYNC_DOCUMENT_NAME].orEmpty(),
             lastBriefingSyncAt = prefs[Keys.LAST_BRIEFING_SYNC_AT] ?: 0L,
-            lastBriefingSyncStatus = prefs[Keys.LAST_BRIEFING_SYNC_STATUS].orEmpty()
+            lastBriefingSyncStatus = prefs[Keys.LAST_BRIEFING_SYNC_STATUS].orEmpty(),
+            showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
+            showTodayEvents = prefs[Keys.SHOW_TODAY_EVENTS] ?: true,
+            showTomorrowEvents = prefs[Keys.SHOW_TOMORROW_EVENTS] ?: true,
+            compactTodoLayout = prefs[Keys.COMPACT_TODO_LAYOUT] ?: false,
+            homeSectionOrder = parsedSectionOrder,
+            weatherRegion = weatherRegion,
+            morningAlarmEnabled = prefs[Keys.MORNING_ALARM_ENABLED] ?: false,
+            morningAlarmHour = (prefs[Keys.MORNING_ALARM_HOUR] ?: 7).coerceIn(0, 23),
+            morningAlarmMinute = (prefs[Keys.MORNING_ALARM_MINUTE] ?: 30).coerceIn(0, 59),
+            morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true
         )
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
-        return StoredBriefingState(todos = todos, settings = settings, syncedSnapshot = snapshot)
+        val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
+        return StoredBriefingState(
+            todos = todos,
+            settings = settings,
+            syncedSnapshot = snapshot,
+            cachedWeather = cachedWeather
+        )
     }
 
     private fun defaultStarterTodos(nowMillis: Long): List<BriefingTodo> {
@@ -363,12 +427,9 @@ class BriefingStore(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun encodeSnapshot(snapshot: SyncedBriefingSnapshot): String {
-        val summaryArray = JSONArray().apply {
-            snapshot.summaryLines.forEach { put(it) }
-        }
-        val eventsArray = JSONArray().apply {
-            snapshot.events.forEach { event ->
+    private fun encodeEvents(events: List<CalendarEvent>): JSONArray {
+        return JSONArray().apply {
+            events.forEach { event ->
                 put(
                     JSONObject().apply {
                         put("id", event.id)
@@ -383,16 +444,79 @@ class BriefingStore(private val context: Context) {
                 )
             }
         }
+    }
+
+    private fun decodeEvents(eventsArray: JSONArray?): List<CalendarEvent> {
+        return buildList {
+            if (eventsArray != null) {
+                for (i in 0 until eventsArray.length()) {
+                    val ev = eventsArray.optJSONObject(i) ?: continue
+                    val title = ev.optString("title").trim()
+                    if (title.isEmpty()) continue
+                    add(
+                        CalendarEvent(
+                            id = ev.optLong("id", -1000L - i),
+                            title = title,
+                            startMillis = ev.optLong("startMillis", 0L),
+                            endMillis = ev.optLong("endMillis", 0L),
+                            isAllDay = ev.optBoolean("isAllDay", false),
+                            location = ev.optString("location").trim().ifEmpty { null }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun encodeWeather(weather: WeatherInfo): String {
+        return JSONObject().apply {
+            put("locationName", weather.locationName)
+            put("conditionText", weather.conditionText)
+            weather.currentTempC?.let { put("currentTempC", it) }
+            weather.minTempC?.let { put("minTempC", it) }
+            weather.maxTempC?.let { put("maxTempC", it) }
+            put("detail", weather.detail)
+            put("updatedAtMillis", weather.updatedAtMillis)
+            put("sourceLabel", weather.sourceLabel)
+        }.toString()
+    }
+
+    private fun decodeWeather(json: String): WeatherInfo? {
+        if (json.isBlank()) return null
+        return runCatching {
+            val obj = JSONObject(json)
+            val info = WeatherInfo(
+                locationName = obj.optString("locationName").trim(),
+                conditionText = obj.optString("conditionText").trim(),
+                currentTempC = if (obj.has("currentTempC")) obj.optInt("currentTempC") else null,
+                minTempC = if (obj.has("minTempC")) obj.optInt("minTempC") else null,
+                maxTempC = if (obj.has("maxTempC")) obj.optInt("maxTempC") else null,
+                detail = obj.optString("detail").trim(),
+                updatedAtMillis = obj.optLong("updatedAtMillis", 0L),
+                sourceLabel = obj.optString("sourceLabel").trim()
+            )
+            if (info.hasData()) info else null
+        }.getOrNull()
+    }
+
+    private fun encodeSnapshot(snapshot: SyncedBriefingSnapshot): String {
+        val summaryArray = JSONArray().apply {
+            snapshot.summaryLines.forEach { put(it) }
+        }
         return JSONObject().apply {
             put("date", snapshot.date)
             put("sourceLabel", snapshot.sourceLabel)
             put("summaryLines", summaryArray)
-            put("events", eventsArray)
+            put("events", encodeEvents(snapshot.events))
+            put("tomorrowEvents", encodeEvents(snapshot.tomorrowEvents))
             if (snapshot.title.isNotBlank()) {
                 put("title", snapshot.title)
             }
             if (snapshot.chipText.isNotBlank()) {
                 put("chipText", snapshot.chipText)
+            }
+            snapshot.weather?.let {
+                put("weather", JSONObject(encodeWeather(it)))
             }
         }.toString()
     }
@@ -410,33 +534,17 @@ class BriefingStore(private val context: Context) {
                     }
                 }
             }
-            val eventsArray = obj.optJSONArray("events")
-            val events = buildList {
-                if (eventsArray != null) {
-                    for (i in 0 until eventsArray.length()) {
-                        val ev = eventsArray.optJSONObject(i) ?: continue
-                        val title = ev.optString("title").trim()
-                        if (title.isEmpty()) continue
-                        add(
-                            CalendarEvent(
-                                id = ev.optLong("id", -1000L - i),
-                                title = title,
-                                startMillis = ev.optLong("startMillis", 0L),
-                                endMillis = ev.optLong("endMillis", 0L),
-                                isAllDay = ev.optBoolean("isAllDay", false),
-                                location = ev.optString("location").trim().ifEmpty { null }
-                            )
-                        )
-                    }
-                }
-            }
+            val weatherObj = obj.optJSONObject("weather")
+            val weather = weatherObj?.let { decodeWeather(it.toString()) }
             SyncedBriefingSnapshot(
                 date = obj.optString("date").trim(),
                 sourceLabel = obj.optString("sourceLabel").trim(),
                 summaryLines = summaryLines,
-                events = events,
+                events = decodeEvents(obj.optJSONArray("events")),
                 title = obj.optString("title").trim(),
-                chipText = obj.optString("chipText").trim()
+                chipText = obj.optString("chipText").trim(),
+                tomorrowEvents = decodeEvents(obj.optJSONArray("tomorrowEvents")),
+                weather = weather
             )
         }.getOrDefault(SyncedBriefingSnapshot())
     }

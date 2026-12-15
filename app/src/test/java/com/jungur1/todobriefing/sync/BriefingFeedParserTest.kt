@@ -226,4 +226,35 @@ class BriefingFeedParserTest {
         assertEquals("팀 회의", merged[0].title)
         assertEquals("저녁 스터디", merged[1].title)
     }
+
+    @Test
+    fun parseJson_extractsWeatherAndTomorrowEvents() {
+        val json = """
+            {
+              "schemaVersion": "1.0.0",
+              "date": "2026-12-16",
+              "todos": [{ "text": "발표 준비", "done": false }],
+              "weather": {
+                "location": "서울",
+                "condition": "맑음",
+                "tempC": 3,
+                "minTempC": -2,
+                "maxTempC": 7,
+                "detail": "아침에 쌀쌀해요"
+              },
+              "tomorrowEvents": [
+                { "title": "알고리즘 기말고사", "startTime": "09:00", "endTime": "10:30" }
+              ]
+            }
+        """.trimIndent()
+
+        val parsed = BriefingFeedParser.parse(json).getOrThrow()
+        assertEquals("서울", parsed.weather?.locationName)
+        assertEquals("맑음", parsed.weather?.conditionText)
+        assertEquals(3, parsed.weather?.currentTempC)
+        assertEquals(-2, parsed.weather?.minTempC)
+        assertEquals(7, parsed.weather?.maxTempC)
+        assertEquals(1, parsed.tomorrowEvents.size)
+        assertEquals("알고리즘 기말고사", parsed.tomorrowEvents[0].title)
+    }
 }

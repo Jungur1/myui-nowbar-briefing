@@ -23,11 +23,23 @@ object CalendarRepository {
     suspend fun loadTodayEvents(
         context: Context,
         nowMillis: Long = System.currentTimeMillis()
+    ): List<CalendarEvent> = loadEventsForDayOffset(context, dayOffset = 0, nowMillis = nowMillis)
+
+    suspend fun loadTomorrowEvents(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): List<CalendarEvent> = loadEventsForDayOffset(context, dayOffset = 1, nowMillis = nowMillis)
+
+    private suspend fun loadEventsForDayOffset(
+        context: Context,
+        dayOffset: Int,
+        nowMillis: Long
     ): List<CalendarEvent> = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission(context)) return@withContext emptyList()
 
         val startOfDay = Calendar.getInstance().apply {
             timeInMillis = nowMillis
+            add(Calendar.DAY_OF_YEAR, dayOffset)
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)

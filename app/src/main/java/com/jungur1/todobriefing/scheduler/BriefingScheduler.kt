@@ -5,16 +5,21 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.jungur1.todobriefing.LiveBriefingNotifier
+import com.jungur1.todobriefing.MainActivity
 import com.jungur1.todobriefing.PostResult
 import com.jungur1.todobriefing.data.BriefingStore
 import com.jungur1.todobriefing.data.CalendarRepository
+import com.jungur1.todobriefing.data.WeatherRepository
 import com.jungur1.todobriefing.domain.BriefingEngine
+import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.CalendarEvent
+import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.sync.BriefingSyncOutcome
 import com.jungur1.todobriefing.sync.BriefingSyncSecretStore
 import com.jungur1.todobriefing.sync.MyuiBriefingSyncClient
@@ -26,6 +31,14 @@ object BriefingScheduler {
     private const val PERIODIC_WORK_NAME = "todo_briefing_periodic_refresh"
     private const val ALARM_REQ_NEXT_EVENT = 3101
     private const val ALARM_REQ_ROLLOVER = 3102
+    private const val ALARM_REQ_MORNING_BRIEFING = 3103
+    private const val WEATHER_CACHE_TTL_MS = 45 * 60_000L
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
+        return alarmManager.canScheduleExactAlarms()
+    }
 
     fun schedulePeriodicRefresh(context: Context) {
         val request = PeriodicWorkRequestBuilder<BriefingRefreshWorker>(
@@ -80,6 +93,116 @@ object BriefingScheduler {
             nextMidnight,
             10 * 60_000L,
             rolloverPending
+        )
+    }
+
+    fun scheduleMorningAlarm(
+        context: Context,
+        settings: BriefingSettings,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val morningPending = buildAlarmPendingIntent(
+            context,
+            ALARM_REQ_MORNING_BRIEFING,
+            BriefingAlarmReceiver.REASON_MORNING_BRIEFING
+        )
+        if (!settings.morningAlarmEnabled) {
+            alarmManager.cancel(morningPending)
+            return
+        }
+
+        val triggerMillis = BriefingEngine.computeNextMorningAlarmMillis(
+            hour = settings.morningAlarmHour,
+            minute = settings.morningAlarmMinute,
+            nowMillis = nowMillis
+        )
+
+        val scheduledExact = if (canScheduleExactAlarms(context)) {
+            runCatching {
+                val showIntent = PendingIntent.getActivity(
+                    context,
+                    ALARM_REQ_MORNING_BRIEFING,
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    },
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.setAlarmClock(
+                    AlarmManager.AlarmClockInfo(triggerMillis, showIntent),
+                    morningPending
+                )
+            }.isSuccess
+        } else {
+            false
+        }
+
+        if (!scheduledExact) {
+            alarmManager.setWindow(
+                AlarmManager.RTC_WAKEUP,
+                triggerMillis,
+                5 * 60_000L,
+                morningPending
+            )
+        }
+    }
+
+    suspend fun refreshWeatherIfNeeded(
+        context: Context,
+        force: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
+    ): WeatherInfo? {
+        val appContext = context.applicationContext
+        val store = BriefingStore(appContext)
+        val state = store.getState()
+        val settings = state.settings
+        if (!settings.showWeather) return null
+
+        val syncedWeather = state.syncedSnapshot.weather
+        if (syncedWeather != null && syncedWeather.hasData()) {
+            return syncedWeather
+        }
+
+        val cached = state.cachedWeather
+        val cacheFresh = cached != null &&
+            cached.hasData() &&
+            cached.locationName == settings.weatherRegion.label &&
+            (nowMillis - cached.updatedAtMillis) in 0..WEATHER_CACHE_TTL_MS
+
+        if (!force && cacheFresh) {
+            return cached
+        }
+
+        val fetched = WeatherRepository.fetchTodayWeather(settings.weatherRegion, nowMillis).getOrNull()
+        if (fetched != null) {
+            store.saveCachedWeather(fetched)
+            return fetched
+        }
+        return cached
+    }
+
+    suspend fun triggerMorningBriefingAlarm(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val nowMillis = System.currentTimeMillis()
+        syncAndPost(appContext, forceIfDismissed = true, includeExternalSync = true)
+
+        val store = BriefingStore(appContext)
+        val state = store.getState()
+        val settings = state.settings
+        val calendarEvents = CalendarRepository.loadTodayEvents(appContext, nowMillis)
+        val events = BriefingEngine.mergeEvents(calendarEvents, state.syncedSnapshot.events)
+        val weather = refreshWeatherIfNeeded(appContext, force = false, nowMillis = nowMillis)
+
+        // 내일 같은 시각의 아침 알람을 다시 예약한다.
+        scheduleMorningAlarm(appContext, settings, nowMillis + 60_000L)
+
+        return LiveBriefingNotifier.postMorningBriefingAlarm(
+            context = appContext,
+            todos = state.todos,
+            events = events,
+            weather = weather,
+            settings = settings,
+            nowMillis = nowMillis
         )
     }
 
@@ -183,13 +306,18 @@ object BriefingScheduler {
         }
 
         val state = store.getState()
+        val settings = state.settings
         val calendarEvents = CalendarRepository.loadTodayEvents(appContext, nowMillis)
         val events = BriefingEngine.mergeEvents(calendarEvents, state.syncedSnapshot.events)
 
+        if (settings.showWeather && state.syncedSnapshot.weather == null) {
+            runCatching { refreshWeatherIfNeeded(appContext, force = false, nowMillis = nowMillis) }
+        }
+
         schedulePeriodicRefresh(appContext)
         scheduleNextAlarms(appContext, events, nowMillis)
+        scheduleMorningAlarm(appContext, settings, nowMillis)
 
-        val settings = state.settings
         if (!settings.isLiveEnabled) {
             LiveBriefingNotifier.dismiss(appContext)
             return null

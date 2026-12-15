@@ -46,7 +46,7 @@ object GitHubReleaseUpdater {
     ): UpdateCheckOutcome = withContext(Dispatchers.IO) {
         val normalizedRepo = repo.trim().removePrefix("https://github.com/").trim('/')
         if (!normalizedRepo.contains("/")) {
-            return@withContext UpdateCheckOutcome.Error("저장소 형식은 owner/repo 여야 합니다.")
+            return@withContext UpdateCheckOutcome.Error("업데이트 서버 설정이 올바르지 않습니다.")
         }
 
         val apiUrl = "https://api.github.com/repos/$normalizedRepo/releases/latest"
@@ -122,7 +122,17 @@ object GitHubReleaseUpdater {
                 conn.disconnect()
             }
         }.getOrElse { ex ->
-            UpdateCheckOutcome.Error("업데이트 확인 실패: ${ex.localizedMessage ?: ex.javaClass.simpleName}")
+            val rawMsg = ex.localizedMessage.orEmpty()
+            val safeMsg = if (rawMsg.isBlank() ||
+                rawMsg.contains("github", ignoreCase = true) ||
+                rawMsg.contains("http", ignoreCase = true) ||
+                rawMsg.contains(normalizedRepo, ignoreCase = true)
+            ) {
+                "네트워크 연결을 확인해 주세요."
+            } else {
+                rawMsg
+            }
+            UpdateCheckOutcome.Error("업데이트 확인 실패: $safeMsg")
         }
     }
 

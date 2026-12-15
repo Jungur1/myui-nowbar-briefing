@@ -4,6 +4,7 @@ import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ParsedBriefing
 import com.jungur1.todobriefing.model.SyncedBriefingTodo
+import com.jungur1.todobriefing.model.WeatherInfo
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -86,8 +87,16 @@ object BriefingFeedParser {
                 ?: node.optJSONArray("calendar")
             val events = parseEventsArray(eventsArray, date, nowMillis)
 
-            if (summaryLines.isEmpty() && todos.isEmpty() && events.isEmpty()) {
-                error("브리핑 JSON에서 핵심 3줄·할 일·일정 데이터를 찾지 못했습니다.")
+            val tomorrowDate = nextDayDateKey(date, nowMillis)
+            val tomorrowEventsArray = node.optJSONArray("tomorrowEvents")
+                ?: node.optJSONArray("nextDayEvents")
+                ?: node.optJSONArray("tomorrow")
+            val tomorrowEvents = parseEventsArray(tomorrowEventsArray, tomorrowDate, nowMillis + 24 * 60 * 60_000L)
+
+            val weather = parseWeatherNode(node.opt("weather"), nowMillis, sourceLabel)
+
+            if (summaryLines.isEmpty() && todos.isEmpty() && events.isEmpty() && tomorrowEvents.isEmpty() && weather == null) {
+                error("브리핑 JSON에서 할 일·일정·날씨 데이터를 찾지 못했습니다.")
             }
 
             ParsedBriefing(
@@ -98,7 +107,9 @@ object BriefingFeedParser {
                 todos = todos,
                 events = events,
                 title = title,
-                chipText = chipText
+                chipText = chipText,
+                tomorrowEvents = tomorrowEvents,
+                weather = weather
             )
         }
     }
@@ -452,6 +463,64 @@ object BriefingFeedParser {
             }
         }
         return null
+    }
+
+    private fun parseWeatherNode(
+        raw: Any?,
+        nowMillis: Long,
+        sourceLabel: String
+    ): WeatherInfo? {
+        return when (raw) {
+            is String -> {
+                val text = cleanMarkdownInline(raw.trim())
+                if (text.isEmpty()) null else WeatherInfo(
+                    locationName = "",
+                    conditionText = text,
+                    updatedAtMillis = nowMillis,
+                    sourceLabel = sourceLabel
+                )
+            }
+            is JSONObject -> {
+                val location = parseOptionalString(raw, "location", "city", "region").orEmpty()
+                val condition = parseOptionalString(raw, "condition", "summary", "text", "sky").orEmpty()
+                val detail = parseOptionalString(raw, "detail", "advice", "note", "message").orEmpty()
+                val currentTemp = parseOptionalInt(raw, "tempC", "temp", "currentTempC", "temperature")
+                val minTemp = parseOptionalInt(raw, "minTempC", "minTemp", "low")
+                val maxTemp = parseOptionalInt(raw, "maxTempC", "maxTemp", "high")
+                val info = WeatherInfo(
+                    locationName = location,
+                    conditionText = condition,
+                    currentTempC = currentTemp,
+                    minTempC = minTemp,
+                    maxTempC = maxTemp,
+                    detail = detail,
+                    updatedAtMillis = nowMillis,
+                    sourceLabel = sourceLabel
+                )
+                if (info.hasData()) info else null
+            }
+            else -> null
+        }
+    }
+
+    private fun parseOptionalInt(item: JSONObject, vararg keys: String): Int? {
+        for (key in keys) {
+            if (!item.has(key) || item.isNull(key)) continue
+            val value = item.opt(key)
+            when (value) {
+                is Number -> return value.toDouble().toInt()
+                is String -> value.trim().removeSuffix("°C").removeSuffix("°").toDoubleOrNull()?.toInt()?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun nextDayDateKey(dateKey: String, fallbackMillis: Long): String {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = startOfDayMillis(dateKey, fallbackMillis)
+            add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return BriefingEngine.formatTodayDateKey(cal.timeInMillis)
     }
 
     private fun cleanMarkdownInline(text: String): String {

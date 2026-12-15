@@ -1,6 +1,7 @@
 package com.jungur1.todobriefing
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -69,6 +70,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var secretStore: BriefingSyncSecretStore
 
     private var todayEventsState by mutableStateOf<List<CalendarEvent>>(emptyList())
+    private var tomorrowEventsState by mutableStateOf<List<CalendarEvent>>(emptyList())
+    private var canScheduleExactAlarmsState by mutableStateOf(true)
     private var diagnosticsState by mutableStateOf<LiveDiagnostics?>(null)
     private var lastSyncLabelState by mutableStateOf("동기화 대기")
     private var updaterUiState by mutableStateOf(UpdaterUiState())
@@ -164,6 +167,10 @@ class MainActivity : ComponentActivity() {
             val mergedEvents = remember(todayEventsState, stored.syncedSnapshot.events) {
                 BriefingEngine.mergeEvents(todayEventsState, stored.syncedSnapshot.events)
             }
+            val mergedTomorrowEvents = remember(tomorrowEventsState, stored.syncedSnapshot.tomorrowEvents) {
+                BriefingEngine.mergeEvents(tomorrowEventsState, stored.syncedSnapshot.tomorrowEvents)
+            }
+            val effectiveWeather = stored.syncedSnapshot.weather ?: stored.cachedWeather
 
             MaterialTheme(colorScheme = colorScheme) {
                 LiquidGlassBackground(
@@ -179,6 +186,8 @@ class MainActivity : ComponentActivity() {
                             BriefingScreen(
                                 todos = stored.todos,
                                 events = mergedEvents,
+                                tomorrowEvents = mergedTomorrowEvents,
+                                weather = effectiveWeather,
                                 settings = stored.settings,
                                 syncedSnapshot = stored.syncedSnapshot,
                                 diagnostics = diagnosticsState,
@@ -208,6 +217,9 @@ class MainActivity : ComponentActivity() {
                                 onRefreshNow = {
                                     syncNow(forceIfDismissed = true)
                                     Toast.makeText(this@MainActivity, "브리핑과 Now Bar를 갱신했습니다.", Toast.LENGTH_SHORT).show()
+                                },
+                                onRefreshWeather = {
+                                    refreshWeatherNow(showToast = true)
                                 },
                                 onRequestCalendarPermission = {
                                     requestCalendarPermission()
@@ -256,6 +268,7 @@ class MainActivity : ComponentActivity() {
                                 palette = palette,
                                 reduceTransparency = effectiveReduceTransparency,
                                 isPowerSaveMode = isPowerSaveMode,
+                                canScheduleExactAlarms = canScheduleExactAlarmsState,
                                 onUpdateSettings = { transform ->
                                     lifecycleScope.launch {
                                         store.updateSettings(transform)
@@ -265,6 +278,21 @@ class MainActivity : ComponentActivity() {
                                 onApplyAndPostNow = {
                                     syncNow(forceIfDismissed = true, includeExternalSync = true)
                                     Toast.makeText(this@MainActivity, "Now Bar에 즉시 반영했습니다.", Toast.LENGTH_SHORT).show()
+                                },
+                                onPickMorningAlarmTime = {
+                                    openMorningAlarmTimePicker(
+                                        initialHour = stored.settings.morningAlarmHour,
+                                        initialMinute = stored.settings.morningAlarmMinute
+                                    )
+                                },
+                                onTestMorningAlarm = {
+                                    testMorningBriefingAlarm()
+                                },
+                                onOpenExactAlarmSettings = {
+                                    openExactAlarmSettings()
+                                },
+                                onRefreshWeather = {
+                                    refreshWeatherNow(showToast = true)
                                 },
                                 onSaveApiSyncAndPull = { url, authMode, bearer, cfId, cfSecret ->
                                     lifecycleScope.launch {
@@ -349,8 +377,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        canScheduleExactAlarmsState = BriefingScheduler.canScheduleExactAlarms(applicationContext)
         lifecycleScope.launch {
             todayEventsState = CalendarRepository.loadTodayEvents(applicationContext)
+            tomorrowEventsState = CalendarRepository.loadTomorrowEvents(applicationContext)
             refreshDiagnosticsOnly()
             // 알 수 없는 앱 설치 권한을 방금 허용하고 돌아온 경우 대기 중인 APK 자동 실행
             val pending = pendingApkFile
@@ -365,6 +395,7 @@ class MainActivity : ComponentActivity() {
     private fun syncNow(forceIfDismissed: Boolean, includeExternalSync: Boolean = true) {
         lifecycleScope.launch {
             todayEventsState = CalendarRepository.loadTodayEvents(applicationContext)
+            tomorrowEventsState = CalendarRepository.loadTomorrowEvents(applicationContext)
             BriefingScheduler.syncAndPost(
                 applicationContext,
                 forceIfDismissed = forceIfDismissed,
@@ -375,12 +406,81 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun refreshWeatherNow(showToast: Boolean = false) {
+        lifecycleScope.launch {
+            val result = BriefingScheduler.refreshWeatherIfNeeded(applicationContext, force = true)
+            if (showToast) {
+                val msg = if (result != null) {
+                    "날씨를 갱신했습니다: ${result.formatCompactSummary()}"
+                } else {
+                    "날씨 정보를 불러오지 못했습니다. 네트워크를 확인해 주세요."
+                }
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openMorningAlarmTimePicker(initialHour: Int, initialMinute: Int) {
+        TimePickerDialog(
+            this,
+            { _, hourOfDay, minute ->
+                lifecycleScope.launch {
+                    store.updateSettings {
+                        it.copy(
+                            morningAlarmEnabled = true,
+                            morningAlarmHour = hourOfDay,
+                            morningAlarmMinute = minute
+                        )
+                    }
+                    syncNow(forceIfDismissed = false, includeExternalSync = false)
+                    val formatted = BriefingEngine.formatAlarmTimeKorean(hourOfDay, minute)
+                    Toast.makeText(
+                        this@MainActivity,
+                        "아침 브리핑 알람을 $formatted 로 설정했습니다.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
+            initialHour,
+            initialMinute,
+            false
+        ).show()
+    }
+
+    private fun testMorningBriefingAlarm() {
+        if (!LiveBriefingNotifier.hasNotificationPermission(this)) {
+            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        lifecycleScope.launch {
+            val posted = BriefingScheduler.triggerMorningBriefingAlarm(applicationContext)
+            val msg = if (posted) {
+                "아침 브리핑 테스트 알림을 보냈습니다."
+            } else {
+                "알림 권한을 확인해 주세요."
+            }
+            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:$packageName")
+            )
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        openAppDetailsSettings()
+    }
+
     private fun syncExternalBriefingNow() {
         lifecycleScope.launch {
             briefingSyncUiState = briefingSyncUiState.copy(isSyncing = true)
             val outcome = BriefingScheduler.syncExternalBriefing(applicationContext, forceManual = true)
             briefingSyncUiState = briefingSyncUiState.copy(isSyncing = false)
             todayEventsState = CalendarRepository.loadTodayEvents(applicationContext)
+            tomorrowEventsState = CalendarRepository.loadTomorrowEvents(applicationContext)
             BriefingScheduler.syncAndPost(
                 applicationContext,
                 forceIfDismissed = true,
@@ -587,9 +687,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }.onFailure { ex ->
+                val rawMsg = ex.localizedMessage.orEmpty()
+                val safeMsg = if (rawMsg.isBlank() ||
+                    rawMsg.contains("github", ignoreCase = true) ||
+                    rawMsg.contains("http", ignoreCase = true)
+                ) {
+                    "APK 다운로드 중 오류가 발생했습니다. 네트워크를 확인해 주세요."
+                } else {
+                    rawMsg
+                }
                 updaterUiState = updaterUiState.copy(
                     isDownloading = false,
-                    statusMessage = ex.localizedMessage ?: "APK 다운로드 중 오류가 발생했습니다."
+                    statusMessage = safeMsg
                 )
             }
         }

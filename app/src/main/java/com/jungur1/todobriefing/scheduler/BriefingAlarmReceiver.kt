@@ -12,14 +12,20 @@ class BriefingAlarmReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_SCHEDULED_REFRESH = "com.jungur1.todobriefing.ACTION_SCHEDULED_REFRESH"
         const val EXTRA_REASON = "reason"
+        const val REASON_MORNING_BRIEFING = "morning_briefing"
     }
 
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action != ACTION_SCHEDULED_REFRESH) return
+        val reason = intent.getStringExtra(EXTRA_REASON)
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                BriefingScheduler.syncAndPost(context.applicationContext, forceIfDismissed = false)
+                if (reason == REASON_MORNING_BRIEFING) {
+                    BriefingScheduler.triggerMorningBriefingAlarm(context.applicationContext)
+                } else {
+                    BriefingScheduler.syncAndPost(context.applicationContext, forceIfDismissed = false)
+                }
             } finally {
                 pendingResult.finish()
             }

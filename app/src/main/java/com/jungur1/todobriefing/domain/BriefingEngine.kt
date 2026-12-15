@@ -7,8 +7,10 @@ import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.SyncedBriefingTodo
+import com.jungur1.todobriefing.model.TimeBriefingCopy
 import com.jungur1.todobriefing.model.TimeOfDaySlot
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -48,6 +50,185 @@ object BriefingEngine {
             in 17..20 -> TimeOfDaySlot.EVENING
             else -> TimeOfDaySlot.NIGHT
         }
+    }
+
+    /**
+     * 시간대와 할 일 처리량에 따라 아침(할 일 많음 안내), 오후(페이스 점검),
+     * 저녁·밤(처리량 기준 격려 또는 재촉) 문구를 생성한다.
+     */
+    fun buildTimeBasedBriefingMessage(
+        slot: TimeOfDaySlot,
+        todos: List<BriefingTodo>,
+        events: List<CalendarEvent> = emptyList(),
+        tomorrowEvents: List<CalendarEvent> = emptyList()
+    ): TimeBriefingCopy {
+        val total = todos.size
+        val completed = todos.count { it.isDone }
+        val remaining = total - completed
+        val priorityRemaining = todos.count { !it.isDone && it.isPriority }
+        val percent = calculateTodoCompletionPercent(todos)
+
+        return when (slot) {
+            TimeOfDaySlot.MORNING -> when {
+                total == 0 -> TimeBriefingCopy(
+                    headline = "가볍게 시작하는 아침이에요",
+                    subtext = if (events.isNotEmpty()) {
+                        "오늘 예정된 일정 ${events.size}건을 확인하고 할 일을 적어 보세요."
+                    } else {
+                        "오늘 할 일을 추가하면 진행률이 Now Bar에 바로 반영돼요."
+                    },
+                    toneLabel = "아침 시작"
+                )
+                remaining == 0 -> TimeBriefingCopy(
+                    headline = "아침부터 오늘 할 일을 모두 끝냈어요!",
+                    subtext = "여유 있게 하루를 보내세요.",
+                    toneLabel = "완료"
+                )
+                remaining >= 5 || priorityRemaining >= 3 -> TimeBriefingCopy(
+                    headline = "오늘 할 일이 ${remaining}개로 꽤 많아요",
+                    subtext = if (priorityRemaining > 0) {
+                        "우선 할 일 ${priorityRemaining}건부터 먼저 쳐내 볼까요?"
+                    } else {
+                        "오전에 한두 개만 먼저 끝내 두면 오후가 훨씬 수월해져요."
+                    },
+                    toneLabel = "바쁜 아침"
+                )
+                else -> TimeBriefingCopy(
+                    headline = "오늘 챙길 할 일이 ${remaining}개 있어요",
+                    subtext = if (priorityRemaining > 0) {
+                        "우선 할 일 ${priorityRemaining}건부터 차근차근 시작해 보세요."
+                    } else {
+                        "오전에 가볍게 하나 먼저 체크하고 하루를 열어 보세요."
+                    },
+                    toneLabel = "아침 브리핑"
+                )
+            }
+
+            TimeOfDaySlot.AFTERNOON -> when {
+                total == 0 -> TimeBriefingCopy(
+                    headline = "집중하기 좋은 오후예요",
+                    subtext = "남은 오후에 처리할 일을 적어 두면 놓치지 않아요.",
+                    toneLabel = "오후"
+                )
+                remaining == 0 -> TimeBriefingCopy(
+                    headline = "벌써 오늘 할 일을 모두 마쳤어요!",
+                    subtext = "남은 오후는 여유롭게 보내세요.",
+                    toneLabel = "완료"
+                )
+                percent >= 60 -> TimeBriefingCopy(
+                    headline = "벌써 ${percent}% 해냈어요",
+                    subtext = "남은 ${remaining}개도 이 흐름으로 마무리해 봐요.",
+                    toneLabel = "순항 중"
+                )
+                else -> TimeBriefingCopy(
+                    headline = "오후에 속도를 올려볼 시간이에요",
+                    subtext = "아직 ${remaining}개 남았어요. 가장 쉬운 일부터 하나 체크해 보세요.",
+                    toneLabel = "오후 집중"
+                )
+            }
+
+            TimeOfDaySlot.EVENING -> when {
+                total == 0 -> TimeBriefingCopy(
+                    headline = "하루를 정리하는 저녁이에요",
+                    subtext = if (tomorrowEvents.isNotEmpty()) {
+                        "내일 일정 ${tomorrowEvents.size}건이 예정돼 있어요. 미리 살펴보세요."
+                    } else {
+                        "오늘 하루를 가볍게 돌아보고 편히 쉬세요."
+                    },
+                    toneLabel = "저녁 정리"
+                )
+                remaining == 0 -> TimeBriefingCopy(
+                    headline = "오늘 할 일을 전부 끝냈어요! 정말 수고 많았어요",
+                    subtext = if (tomorrowEvents.isNotEmpty()) {
+                        "내일 일정 ${tomorrowEvents.size}건만 가볍게 확인하고 편히 쉬세요."
+                    } else {
+                        "완벽한 하루였어요. 이제 푹 쉬세요."
+                    },
+                    toneLabel = "완벽 달성"
+                )
+                percent >= 70 -> TimeBriefingCopy(
+                    headline = "오늘 ${completed}/${total}개나 해냈어요! 아주 잘했어요",
+                    subtext = "남은 ${remaining}개만 가볍게 정리하면 오늘 목표 달성이에요.",
+                    toneLabel = "격려"
+                )
+                percent >= 40 -> TimeBriefingCopy(
+                    headline = "절반 가까이 처리했어요 (${percent}%)",
+                    subtext = "저녁 안에 남은 ${remaining}개 중 하나만 더 끝내 볼까요?",
+                    toneLabel = "마무리"
+                )
+                else -> TimeBriefingCopy(
+                    headline = "아직 ${remaining}개 남았어요 (${percent}%)",
+                    subtext = "잠들기 전에 꼭 끝낼 1~2개만 지금 바로 처리해 봐요!",
+                    toneLabel = "재촉"
+                )
+            }
+
+            TimeOfDaySlot.NIGHT -> when {
+                total == 0 -> TimeBriefingCopy(
+                    headline = "편안하게 하루를 마무리하세요",
+                    subtext = if (tomorrowEvents.isNotEmpty()) {
+                        "내일 일정 ${tomorrowEvents.size}건이 있어요. 준비물만 챙기고 푹 쉬세요."
+                    } else {
+                        "충분히 쉬고 내일을 준비하세요."
+                    },
+                    toneLabel = "밤"
+                )
+                remaining == 0 -> TimeBriefingCopy(
+                    headline = "오늘 목표 100% 달성! 푹 쉬어도 좋아요",
+                    subtext = if (tomorrowEvents.isNotEmpty()) {
+                        "내일 일정은 ${tomorrowEvents.size}건이에요. 오늘도 고생 많았어요."
+                    } else {
+                        "오늘도 고생 많았어요. 편안한 밤 보내세요."
+                    },
+                    toneLabel = "완료"
+                )
+                percent >= 70 -> TimeBriefingCopy(
+                    headline = "오늘 충분히 많이 해냈어요 (${percent}%)",
+                    subtext = "남은 ${remaining}개는 내일로 넘기고 푹 쉬세요.",
+                    toneLabel = "격려"
+                )
+                else -> TimeBriefingCopy(
+                    headline = "아직 ${remaining}개가 남아 있어요",
+                    subtext = "지금 10분만 써서 급한 일 하나만 끝내고 쉬어 볼까요?",
+                    toneLabel = "마감 재촉"
+                )
+            }
+        }
+    }
+
+    /**
+     * 설정된 아침 브리핑 알람 시각(hour:minute)의 다음 실행 시각(millis)을 계산한다.
+     */
+    fun computeNextMorningAlarmMillis(
+        hour: Int,
+        minute: Int,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            set(Calendar.HOUR_OF_DAY, safeHour)
+            set(Calendar.MINUTE, safeMinute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (cal.timeInMillis <= nowMillis + 1_000L) {
+            cal.add(Calendar.DAY_OF_YEAR, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    fun formatAlarmTimeKorean(hour: Int, minute: Int): String {
+        val safeHour = hour.coerceIn(0, 23)
+        val safeMinute = minute.coerceIn(0, 59)
+        val period = if (safeHour < 12) "오전" else "오후"
+        val displayHour = when {
+            safeHour == 0 -> 12
+            safeHour > 12 -> safeHour - 12
+            else -> safeHour
+        }
+        return String.format(Locale.KOREA, "%s %02d:%02d", period, displayHour, safeMinute)
     }
 
     fun isWithinDisplayWindow(hourOfDay: Int, policy: DisplayWindowPolicy): Boolean {

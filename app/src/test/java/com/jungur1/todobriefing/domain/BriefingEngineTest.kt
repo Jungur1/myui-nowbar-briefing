@@ -5,7 +5,9 @@ import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
+import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.TimeOfDaySlot
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -131,6 +133,82 @@ class BriefingEngineTest {
         assertEquals(
             listOf("첫 번째 할 일", "두 번째 할 일", "세 번째 할 일"),
             BriefingEngine.parseBulkTodos(raw)
+        )
+    }
+
+    @Test
+    fun timeBasedBriefingMessage_adaptsToMorningBusyAndEveningCompletion() {
+        val busyMorningTodos = (1..6).map {
+            BriefingTodo("$it", "할 일 $it", isDone = false, isPriority = it <= 2)
+        }
+        val morningCopy = BriefingEngine.buildTimeBasedBriefingMessage(
+            slot = TimeOfDaySlot.MORNING,
+            todos = busyMorningTodos
+        )
+        assertTrue(morningCopy.headline.contains("6개"))
+        assertEquals("바쁜 아침", morningCopy.toneLabel)
+
+        val highCompletionTodos = listOf(
+            BriefingTodo("1", "A", isDone = true),
+            BriefingTodo("2", "B", isDone = true),
+            BriefingTodo("3", "C", isDone = true),
+            BriefingTodo("4", "D", isDone = false)
+        )
+        val eveningEncourage = BriefingEngine.buildTimeBasedBriefingMessage(
+            slot = TimeOfDaySlot.EVENING,
+            todos = highCompletionTodos
+        )
+        assertEquals("격려", eveningEncourage.toneLabel)
+        assertTrue(eveningEncourage.headline.contains("3/4"))
+
+        val lowCompletionTodos = listOf(
+            BriefingTodo("1", "A", isDone = true),
+            BriefingTodo("2", "B", isDone = false),
+            BriefingTodo("3", "C", isDone = false),
+            BriefingTodo("4", "D", isDone = false)
+        )
+        val eveningNudge = BriefingEngine.buildTimeBasedBriefingMessage(
+            slot = TimeOfDaySlot.EVENING,
+            todos = lowCompletionTodos
+        )
+        assertEquals("재촉", eveningNudge.toneLabel)
+        assertTrue(eveningNudge.headline.contains("3개"))
+    }
+
+    @Test
+    fun morningAlarmMillisAndFormatting_scheduleNextOccurrence() {
+        val baseCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 7, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val sameDayTrigger = BriefingEngine.computeNextMorningAlarmMillis(7, 30, baseCal.timeInMillis)
+        val sameDayCal = Calendar.getInstance().apply { timeInMillis = sameDayTrigger }
+        assertEquals(16, sameDayCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(7, sameDayCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(30, sameDayCal.get(Calendar.MINUTE))
+
+        val nextDayTrigger = BriefingEngine.computeNextMorningAlarmMillis(6, 45, baseCal.timeInMillis)
+        val nextDayCal = Calendar.getInstance().apply { timeInMillis = nextDayTrigger }
+        assertEquals(17, nextDayCal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(6, nextDayCal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(45, nextDayCal.get(Calendar.MINUTE))
+
+        assertEquals("오전 07:30", BriefingEngine.formatAlarmTimeKorean(7, 30))
+        assertEquals("오후 01:05", BriefingEngine.formatAlarmTimeKorean(13, 5))
+    }
+
+    @Test
+    fun homeSectionNormalizeOrder_preservesCustomOrderAndAddsMissing() {
+        val custom = listOf(HomeSection.TOMORROW_EVENTS, HomeSection.TODOS)
+        val normalized = HomeSection.normalizeOrder(custom)
+        assertEquals(
+            listOf(
+                HomeSection.TOMORROW_EVENTS,
+                HomeSection.TODOS,
+                HomeSection.WEATHER,
+                HomeSection.TODAY_EVENTS
+            ),
+            normalized
         )
     }
 }

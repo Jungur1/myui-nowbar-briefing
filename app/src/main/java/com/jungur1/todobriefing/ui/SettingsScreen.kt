@@ -11,12 +11,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +50,8 @@ import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
+import com.jungur1.todobriefing.model.HomeSection
+import com.jungur1.todobriefing.model.WeatherRegion
 import com.jungur1.todobriefing.ui.components.GlassCard
 import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 import com.jungur1.todobriefing.updater.ReleaseInfo
@@ -78,8 +86,13 @@ fun SettingsScreen(
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
     isPowerSaveMode: Boolean,
+    canScheduleExactAlarms: Boolean,
     onUpdateSettings: ((BriefingSettings) -> BriefingSettings) -> Unit,
     onApplyAndPostNow: () -> Unit,
+    onPickMorningAlarmTime: () -> Unit,
+    onTestMorningAlarm: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit,
+    onRefreshWeather: () -> Unit,
     onSaveApiSyncAndPull: (url: String, authMode: BriefingAuthMode, bearer: String, cfId: String, cfSecret: String) -> Unit,
     onClearSyncSecrets: () -> Unit,
     onPickBriefingDocument: () -> Unit,
@@ -124,10 +137,308 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "칩 문구·제목·본문, 자동 갱신, 업데이트, Now Bar 승격 진단을 관리합니다.",
+                    text = "화면 구성, 아침 브리핑 알람, 칩 문구, 업데이트, Now Bar 승격 진단을 관리합니다.",
                     color = palette.textSecondary,
                     fontSize = 13.sp
                 )
+            }
+        }
+
+        // 0-1. 화면 구성 커스터마이징 (날씨 · 다음날 일정 토글 + 카드 순서)
+        item {
+            val orderedSections = HomeSection.normalizeOrder(settings.homeSectionOrder)
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                SectionHeader("화면 구성 커스터마이징", palette)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "투두 중심으로 보고 싶은 카드만 켜고 순서를 자유롭게 바꿀 수 있습니다.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ToggleRow(
+                    title = "오늘 날씨 카드 표시",
+                    subtitle = "브리핑 화면에 현재 기온과 최저·최고 기온 카드를 표시합니다.",
+                    checked = settings.showWeather,
+                    palette = palette,
+                    onCheckedChange = { show ->
+                        onUpdateSettings { it.copy(showWeather = show) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ToggleRow(
+                    title = "오늘 일정 카드 표시",
+                    subtitle = "캘린더와 연동된 오늘 일정을 브리핑 화면에 표시합니다.",
+                    checked = settings.showTodayEvents,
+                    palette = palette,
+                    onCheckedChange = { show ->
+                        onUpdateSettings { it.copy(showTodayEvents = show) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ToggleRow(
+                    title = "내일 일정 카드 표시",
+                    subtitle = "다음날 예정된 일정을 미리 확인할 수 있는 카드를 표시합니다.",
+                    checked = settings.showTomorrowEvents,
+                    palette = palette,
+                    onCheckedChange = { show ->
+                        onUpdateSettings { it.copy(showTomorrowEvents = show) }
+                    }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                ToggleRow(
+                    title = "할 일 컴팩트 보기",
+                    subtitle = "할 일 카드 여백을 줄여 한 화면에 더 많은 투두를 표시합니다.",
+                    checked = settings.compactTodoLayout,
+                    palette = palette,
+                    onCheckedChange = { compact ->
+                        onUpdateSettings { it.copy(compactTodoLayout = compact) }
+                    }
+                )
+
+                if (settings.showWeather) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "기본 날씨 지역 (외부 브리핑에 날씨 없을 때)",
+                            color = palette.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        OutlinedButton(
+                            onClick = onRefreshWeather,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("갱신", fontSize = 11.sp)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WeatherRegion.entries.forEach { region ->
+                            FilterChip(
+                                selected = settings.weatherRegion == region,
+                                onClick = {
+                                    onUpdateSettings { it.copy(weatherRegion = region) }
+                                    onRefreshWeather()
+                                },
+                                label = { Text(region.label, fontSize = 12.sp) }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "홈 카드 배치 순서",
+                        color = palette.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    if (orderedSections != HomeSection.defaultOrder) {
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateSettings { it.copy(homeSectionOrder = HomeSection.defaultOrder) }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("기본 순서", fontSize = 11.sp)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    orderedSections.forEachIndexed { index, section ->
+                        val isEnabled = when (section) {
+                            HomeSection.TODOS -> true
+                            HomeSection.WEATHER -> settings.showWeather
+                            HomeSection.TODAY_EVENTS -> settings.showTodayEvents
+                            HomeSection.TOMORROW_EVENTS -> settings.showTomorrowEvents
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${index + 1}. ${section.label}" + if (!isEnabled) " (숨김)" else "",
+                                color = if (isEnabled) palette.textPrimary else palette.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row {
+                                IconButton(
+                                    onClick = {
+                                        if (index > 0) {
+                                            val nextOrder = orderedSections.toMutableList()
+                                            val item = nextOrder.removeAt(index)
+                                            nextOrder.add(index - 1, item)
+                                            onUpdateSettings { it.copy(homeSectionOrder = nextOrder) }
+                                        }
+                                    },
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowUpward,
+                                        contentDescription = "위로 이동",
+                                        tint = if (index > 0) palette.accent else palette.textSecondary.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (index < orderedSections.lastIndex) {
+                                            val nextOrder = orderedSections.toMutableList()
+                                            val item = nextOrder.removeAt(index)
+                                            nextOrder.add(index + 1, item)
+                                            onUpdateSettings { it.copy(homeSectionOrder = nextOrder) }
+                                        }
+                                    },
+                                    enabled = index < orderedSections.lastIndex,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ArrowDownward,
+                                        contentDescription = "아래로 이동",
+                                        tint = if (index < orderedSections.lastIndex) palette.accent else palette.textSecondary.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 0-2. 아침 브리핑 알람 (원하는 시간에 브리핑 알람 대체)
+        item {
+            val presets = listOf(6 to 30, 7 to 0, 7 to 30, 8 to 0, 8 to 30, 9 to 0)
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                SectionHeader("아침 브리핑 알람", palette)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "원하는 아침 시간에 오늘 할 일·일정·날씨 요약 브리핑 알람을 울리고 Now Bar를 자동으로 갱신합니다.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ToggleRow(
+                    title = "아침 브리핑 알람 사용",
+                    subtitle = if (settings.morningAlarmEnabled) {
+                        "매일 ${BriefingEngine.formatAlarmTimeKorean(settings.morningAlarmHour, settings.morningAlarmMinute)}에 브리핑 알람이 울립니다."
+                    } else {
+                        "켜면 설정한 아침 시간에 브리핑 알람을 보냅니다."
+                    },
+                    checked = settings.morningAlarmEnabled,
+                    palette = palette,
+                    onCheckedChange = { enabled ->
+                        onUpdateSettings { it.copy(morningAlarmEnabled = enabled) }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "알람 시각",
+                            color = palette.textSecondary,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = BriefingEngine.formatAlarmTimeKorean(
+                                settings.morningAlarmHour,
+                                settings.morningAlarmMinute
+                            ),
+                            color = palette.textPrimary,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = onPickMorningAlarmTime,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("시간 변경", fontSize = 13.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presets.forEach { (h, m) ->
+                        val selected = settings.morningAlarmHour == h && settings.morningAlarmMinute == m
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onUpdateSettings {
+                                    it.copy(
+                                        morningAlarmEnabled = true,
+                                        morningAlarmHour = h,
+                                        morningAlarmMinute = m
+                                    )
+                                }
+                            },
+                            label = { Text(String.format(Locale.KOREA, "%02d:%02d", h, m), fontSize = 12.sp) }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                ToggleRow(
+                    title = "알람 소리·진동으로 알림",
+                    subtitle = "끄면 소리 없이 상단 브리핑 알림만 조용히 띄웁니다.",
+                    checked = settings.morningAlarmPlaySound,
+                    palette = palette,
+                    onCheckedChange = { sound ->
+                        onUpdateSettings { it.copy(morningAlarmPlaySound = sound) }
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onTestMorningAlarm,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("아침 브리핑 알림 테스트", fontSize = 12.sp)
+                    }
+                    if (!canScheduleExactAlarms) {
+                        FilledTonalButton(
+                            onClick = onOpenExactAlarmSettings,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("정확한 알람 권한 허용", fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         }
 
@@ -268,7 +579,7 @@ fun SettingsScreen(
                 SectionHeader("뮤이 아침 브리핑 연동", palette)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "핵심 3줄·할 일·일정을 HTTPS API(myui-status 등) 또는 Google Drive 파일(.json/.md)에서 받아옵니다.",
+                    text = "할 일·일정·날씨를 HTTPS API(myui-status 등) 또는 Google Drive 파일(.json/.md)에서 받아옵니다.",
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -470,7 +781,7 @@ fun SettingsScreen(
                         onClick = onClearSyncedBriefing,
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("연동된 핵심 3줄·일정 초기화", fontSize = 12.sp)
+                        Text("연동된 브리핑 데이터 초기화", fontSize = 12.sp)
                     }
                 }
             }

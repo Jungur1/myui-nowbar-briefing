@@ -8,13 +8,20 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.jungur1.todobriefing.data.CalendarRepository
+import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.model.BriefingPayload
+import com.jungur1.todobriefing.model.BriefingSettings
+import com.jungur1.todobriefing.model.BriefingTodo
+import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.TimeOfDaySlot
+import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.scheduler.BriefingActionReceiver
 
 data class PostResult(
@@ -44,7 +51,10 @@ data class LiveDiagnostics(
 
 object LiveBriefingNotifier {
     const val CHANNEL_ID = "todo_briefing_live"
+    const val CHANNEL_ID_MORNING_ALARM = "todo_briefing_morning_alarm"
+    const val CHANNEL_ID_MORNING_SILENT = "todo_briefing_morning_silent"
     const val NOTIFICATION_ID = 1001
+    const val MORNING_ALARM_NOTIFICATION_ID = 1002
 
     private fun segmentColorsFor(slot: TimeOfDaySlot): Triple<Int, Int, Int> {
         return when (slot) {
@@ -81,20 +91,53 @@ object LiveBriefingNotifier {
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) {
-            // 기존 채널의 중요도는 앱이 올릴 수 없으므로 덮어쓰지 않고 진단에서 안내한다.
-            return
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = context.getString(R.string.channel_description)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
         }
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = context.getString(R.string.channel_description)
-            setShowBadge(false)
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+
+        if (manager.getNotificationChannel(CHANNEL_ID_MORNING_ALARM) == null) {
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val morningChannel = NotificationChannel(
+                CHANNEL_ID_MORNING_ALARM,
+                context.getString(R.string.morning_alarm_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.morning_alarm_channel_description)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 350, 200, 350)
+                setSound(alarmUri, attrs)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(morningChannel)
         }
-        manager.createNotificationChannel(channel)
+
+        if (manager.getNotificationChannel(CHANNEL_ID_MORNING_SILENT) == null) {
+            val silentChannel = NotificationChannel(
+                CHANNEL_ID_MORNING_SILENT,
+                context.getString(R.string.morning_alarm_silent_channel_name),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = context.getString(R.string.morning_alarm_channel_description)
+                enableVibration(false)
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(silentChannel)
+        }
     }
 
     fun buildNotification(context: Context, payload: BriefingPayload): Notification {
@@ -246,6 +289,96 @@ object LiveBriefingNotifier {
     fun dismiss(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(NOTIFICATION_ID)
+    }
+
+    fun postMorningBriefingAlarm(
+        context: Context,
+        todos: List<BriefingTodo>,
+        events: List<CalendarEvent>,
+        weather: WeatherInfo?,
+        settings: BriefingSettings,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (!hasNotificationPermission(context)) return false
+        ensureChannel(context)
+
+        val channelId = if (settings.morningAlarmPlaySound) {
+            CHANNEL_ID_MORNING_ALARM
+        } else {
+            CHANNEL_ID_MORNING_SILENT
+        }
+
+        val morningCopy = BriefingEngine.buildTimeBasedBriefingMessage(
+            slot = TimeOfDaySlot.MORNING,
+            todos = todos,
+            events = events
+        )
+        val incomplete = todos
+            .filter { !it.isDone }
+            .sortedWith(compareByDescending<BriefingTodo> { it.isPriority }.thenBy { it.createdAt })
+
+        val title = if (incomplete.isEmpty() && todos.isNotEmpty()) {
+            "아침 투두브리핑 · 오늘 할 일 완료"
+        } else {
+            "아침 투두브리핑 · 할 일 ${incomplete.size}개"
+        }
+
+        val bigText = buildString {
+            append(morningCopy.headline)
+            append("\n")
+            append(morningCopy.subtext)
+            if (settings.showWeather && weather != null && weather.hasData()) {
+                append("\n\n날씨: ")
+                append(weather.formatCompactSummary())
+            }
+            if (incomplete.isNotEmpty()) {
+                append("\n\n오늘 할 일")
+                incomplete.take(3).forEach { todo ->
+                    val prefix = if (todo.isPriority) "★ " else "• "
+                    val dueSuffix = todo.due?.takeIf { it.isNotBlank() }?.let { " (마감 $it)" }.orEmpty()
+                    append("\n")
+                    append(prefix)
+                    append(todo.title)
+                    append(dueSuffix)
+                }
+                if (incomplete.size > 3) {
+                    append("\n외 ${incomplete.size - 3}건")
+                }
+            }
+            if (settings.showTodayEvents && events.isNotEmpty()) {
+                val firstEvent = BriefingEngine.findNextUpcomingEvent(events, nowMillis) ?: events.first()
+                val timeTag = if (firstEvent.isAllDay) "종일" else BriefingEngine.formatTimeHm(firstEvent.startMillis)
+                append("\n\n오늘 일정: $timeTag ${firstEvent.title}")
+                if (events.size > 1) {
+                    append(" 외 ${events.size - 1}건")
+                }
+            }
+        }
+
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val contentIntent = PendingIntent.getActivity(
+            context,
+            1002,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = Notification.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_briefing_status)
+            .setContentTitle(title)
+            .setContentText(morningCopy.headline)
+            .setStyle(Notification.BigTextStyle().bigText(bigText))
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(contentIntent)
+            .build()
+
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.notify(MORNING_ALARM_NOTIFICATION_ID, notification)
+        return true
     }
 
     fun readDiagnostics(context: Context, payload: BriefingPayload): LiveDiagnostics {
