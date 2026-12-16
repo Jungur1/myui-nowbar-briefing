@@ -21,6 +21,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BriefingEngineTest {
+    @Test
+    fun liveWindowsRespectBoundariesAndMergeOverlaps() {
+        val m = 60_000L
+        val event = CalendarEvent(1L, "회의", 30*m, 60*m)
+        assertTrue(BriefingSettings().eventOnly)
+        assertTrue(BriefingEngine.liveWindows(listOf(event.copy(isAllDay = true))).isEmpty())
+        val window = BriefingEngine.liveWindows(listOf(event)).single()
+        assertFalse(15*m - 1 in window)
+        assertTrue(15*m in window)
+        assertTrue(65*m - 1 in window)
+        assertFalse(65*m in window)
+        val other = event.copy(startMillis = 70*m, endMillis = 80*m)
+        assertEquals(15*m until 85*m, BriefingEngine.liveWindows(listOf(other, event)).single())
+    }
+
 
     @Test
     fun todoCompletionPercent_calculatesByTodoCompletionNotTime() {

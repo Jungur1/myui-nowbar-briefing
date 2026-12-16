@@ -215,6 +215,22 @@ object BriefingEngine {
         }
     }
 
+    // Merge touching windows so the system timeout never splits consecutive events.
+    fun liveWindows(events: List<CalendarEvent>): List<LongRange> {
+        val windows = mutableListOf<LongRange>()
+        for (event in events.filterNot { it.isAllDay }.sortedBy { it.startMillis }) {
+            val start = event.startMillis - 15 * 60_000L
+            val end = maxOf(event.startMillis, event.endMillis) + 5 * 60_000L
+            val last = windows.lastOrNull()
+            if (last != null && start <= last.last + 1) {
+                windows[windows.lastIndex] = last.first..maxOf(last.last, end - 1)
+            } else {
+                windows.add(start until end)
+            }
+        }
+        return windows
+    }
+
     fun findNextUpcomingEvent(events: List<CalendarEvent>, nowMillis: Long): CalendarEvent? {
         return events
             .filter { !it.isAllDay && it.endMillis > nowMillis }

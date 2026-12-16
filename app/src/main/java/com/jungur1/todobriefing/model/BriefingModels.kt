@@ -184,6 +184,7 @@ enum class BriefingAuthMode(val label: String) {
 }
 
 data class BriefingSettings(
+    val eventOnly: Boolean = true,
     val isLiveEnabled: Boolean = true,
     val chipFormat: ChipFormat = ChipFormat.REMAINING_TODOS,
     val useManualOverride: Boolean = false,

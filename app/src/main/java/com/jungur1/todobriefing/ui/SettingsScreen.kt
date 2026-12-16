@@ -391,6 +391,14 @@ fun SettingsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
+                ToggleRow(
+                    title = "일정이 있을 때만 Now Bar 알림 표시",
+                    subtitle = "시작 15분 전부터 종료 5분 후까지 표시합니다. 종일 일정은 제외하며, 끄면 아래 시간대 내내 표시합니다.",
+                    checked = settings.eventOnly,
+                    palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(eventOnly = value) } }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "표시 시간대 정책",
                     color = palette.textSecondary,

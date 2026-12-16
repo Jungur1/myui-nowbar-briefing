@@ -64,21 +64,17 @@ object BriefingScheduler {
     ) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
 
-        // 1) 다음 예정 일정 시작 시각(비정확 윈도우 알람 - SCHEDULE_EXACT_ALARM 권한 불필요)
-        val nextUpcoming = events
-            .filter { !it.isAllDay && it.startMillis > nowMillis + 60_000L }
-            .minByOrNull { it.startMillis }
-
-        val eventPending = buildAlarmPendingIntent(context, ALARM_REQ_NEXT_EVENT, "next_event")
-        if (nextUpcoming != null) {
-            alarmManager.setWindow(
-                AlarmManager.RTC_WAKEUP,
-                nextUpcoming.startMillis,
-                5 * 60_000L,
-                eventPending
-            )
+        val next = (BriefingEngine.liveWindows(events).flatMap { listOf(it.first, it.last + 1) } +
+            events.filterNot { it.isAllDay }.map { it.startMillis })
+            .filter { it > nowMillis }.minOrNull()
+        val pending = buildAlarmPendingIntent(context, ALARM_REQ_NEXT_EVENT, "next_event")
+        if (next == null) {
+            alarmManager.cancel(pending)
         } else {
-            alarmManager.cancel(eventPending)
+            val exact = canScheduleExactAlarms(context) && runCatching {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
+            }.isSuccess
+            if (!exact) alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, pending)
         }
 
         // 2) 다음 날 00:05 날짜 전환(Day Rollover) 알람
@@ -345,11 +341,13 @@ object BriefingScheduler {
         }
 
         schedulePeriodicRefresh(appContext)
-        scheduleNextAlarms(appContext, events, nowMillis)
+        val displayTime = System.currentTimeMillis()
+        scheduleNextAlarms(appContext, events, displayTime)
         scheduleMorningAlarm(appContext, settings, nowMillis)
         TodoBriefingWidgetUpdater.updateAll(appContext)
 
-        if (!settings.isLiveEnabled) {
+        val active = BriefingEngine.liveWindows(events).firstOrNull { displayTime in it }
+        if (!settings.isLiveEnabled || (settings.eventOnly && active == null)) {
             LiveBriefingNotifier.dismiss(appContext)
             return null
         }
@@ -378,6 +376,7 @@ object BriefingScheduler {
             syncedTitle = state.syncedSnapshot.title,
             syncedChipText = state.syncedSnapshot.chipText
         )
-        return LiveBriefingNotifier.postOrUpdate(appContext, payload)
+        val expiresAt = if (settings.eventOnly) active?.last?.plus(1L) else null
+        return LiveBriefingNotifier.postOrUpdate(appContext, payload, expiresAt)
     }
 }

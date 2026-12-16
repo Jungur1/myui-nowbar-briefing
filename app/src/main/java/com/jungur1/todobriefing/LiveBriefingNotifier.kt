@@ -168,7 +168,7 @@ object LiveBriefingNotifier {
         }
     }
 
-    fun buildNotification(context: Context, payload: BriefingPayload): Notification {
+    fun buildNotification(context: Context, payload: BriefingPayload, expiresAt: Long? = null): Notification {
         ensureChannel(context)
 
         val safeTitle = payload.title.trim().ifEmpty { context.getString(R.string.default_title) }
@@ -247,6 +247,7 @@ object LiveBriefingNotifier {
             builder.setProgress(100, safeProgress, false)
         }
 
+        expiresAt?.let { builder.setTimeoutAfter((it - System.currentTimeMillis()).coerceAtLeast(1L)) }
         return builder.build()
     }
 
@@ -290,10 +291,10 @@ object LiveBriefingNotifier {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    fun postOrUpdate(context: Context, payload: BriefingPayload): PostResult? {
+    fun postOrUpdate(context: Context, payload: BriefingPayload, expiresAt: Long? = null): PostResult? {
         if (!hasNotificationPermission(context)) return null
         val manager = context.getSystemService(NotificationManager::class.java)
-        val notification = buildNotification(context, payload)
+        val notification = buildNotification(context, payload, expiresAt)
         manager.notify(NOTIFICATION_ID, notification)
 
         val hasCharacteristics = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {

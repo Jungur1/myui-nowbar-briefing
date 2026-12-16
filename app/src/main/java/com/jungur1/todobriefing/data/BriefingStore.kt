@@ -48,6 +48,7 @@ class BriefingStore(private val context: Context) {
     private object Keys {
         val INITIALIZED = booleanPreferencesKey("initialized_v2")
         val TODOS_JSON = stringPreferencesKey("todos_json")
+        val EVENT_ONLY = booleanPreferencesKey("event_only")
         val IS_LIVE_ENABLED = booleanPreferencesKey("is_live_enabled")
         val CHIP_FORMAT = stringPreferencesKey("chip_format")
         val USE_MANUAL_OVERRIDE = booleanPreferencesKey("use_manual_override")
@@ -364,6 +365,7 @@ class BriefingStore(private val context: Context) {
         context.briefingDataStore.edit { prefs ->
             val current = decodeState(prefs).settings
             val next = transform(current)
+            prefs[Keys.EVENT_ONLY] = next.eventOnly
             prefs[Keys.IS_LIVE_ENABLED] = next.isLiveEnabled
             prefs[Keys.CHIP_FORMAT] = next.chipFormat.name
             prefs[Keys.USE_MANUAL_OVERRIDE] = next.useManualOverride
@@ -480,6 +482,7 @@ class BriefingStore(private val context: Context) {
             ?: WeatherRegion.SEOUL
 
         val settings = BriefingSettings(
+            eventOnly = prefs[Keys.EVENT_ONLY] ?: true,
             isLiveEnabled = prefs[Keys.IS_LIVE_ENABLED] ?: true,
             chipFormat = chipFormat,
             useManualOverride = prefs[Keys.USE_MANUAL_OVERRIDE] ?: false,
