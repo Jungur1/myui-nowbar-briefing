@@ -9,6 +9,12 @@ database_name = "todo-mcp"
 database_id = "0d8d2d07-6824-416b-a016-a08719fe056b"
 migrations_dir = "migrations"
 
+[[kv_namespaces]]
+binding = "TODO_BACKUPS"
+
+[triggers]
+crons = ["15 18 * * *"] # 03:15 Asia/Seoul
+
 [vars]
 TIME_ZONE = "Asia/Seoul"
 # 비밀값 TOKENS 는 `npx wrangler secret put TOKENS` 로 넣는다. 형식: {"<토큰>":"뮤이","<토큰>":"요이","<토큰>":"앱"}

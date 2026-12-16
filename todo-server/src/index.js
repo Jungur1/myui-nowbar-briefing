@@ -3,6 +3,8 @@
 // - /api/...  : 앱·스크립트용 REST
 // 인증: Authorization: Bearer <토큰> 또는 ?key=<토큰>. 토큰→이름 표는 비밀값 TOKENS(JSON).
 
+import { backupRequest, scheduledBackup } from "./backup.js";
+
 const SERVER_INFO = { name: "todo-briefing", version: "1.0.0" };
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TITLE = 200;
@@ -761,6 +763,10 @@ async function handleApi(request, url, repo, actor) {
 // ---------- 진입점 ----------
 
 export default {
+  async scheduled(event, env) {
+    await scheduledBackup(env, event.scheduledTime);
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     try {
@@ -773,6 +779,11 @@ export default {
       const actor = authenticate(request, env);
       if (!actor) {
         return json({ error: "인증이 필요해요." }, 401, { "www-authenticate": 'Bearer realm="todo-briefing"' });
+      }
+      if (url.pathname === "/api/backup") {
+        if (!/^Bearer\s+/i.test(request.headers.get("authorization") || "") ||
+            !["앱", "뮤이"].includes(actor)) return json({ error: "백업 권한이 필요해요." }, 403);
+        return await backupRequest(request, env);
       }
       const repo = new TodoRepo(env.DB, env.TIME_ZONE);
       return isMcp ? await handleMcp(request, repo, actor) : await handleApi(request, url, repo, actor);
