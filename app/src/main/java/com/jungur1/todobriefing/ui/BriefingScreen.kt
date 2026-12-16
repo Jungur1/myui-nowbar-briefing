@@ -216,8 +216,24 @@ fun BriefingScreen(
             weather = weather
         )
     }
-    val chipPreview = remember(todos, events, settings, nowMillis, syncedSnapshot.chipText) {
-        BriefingEngine.buildChipText(todos, events, settings, nowMillis, syncedSnapshot.chipText)
+    val next = BriefingEngine.findNextUpcomingEvent(events, nowMillis)
+    val headerHint = timeCopy.umbrellaLine ?: when {
+        next != null && next.startMillis > nowMillis ->
+            "다음 일정 · " + java.text.SimpleDateFormat("HH:mm", Locale.KOREA).format(java.util.Date(next.startMillis)) + " " + next.title
+        tomorrowEvents.isNotEmpty() -> "내일 일정 · " + tomorrowEvents.minBy { it.startMillis }.title
+        else -> ""
+    }
+    val focusLines = remember(todos, events, nowMillis, syncedSnapshot.summaryLines) {
+        val due = BriefingEngine.findImminentDueTodo(todos, nowMillis)
+        val ongoing = events.firstOrNull { !it.isAllDay && it.startMillis <= nowMillis && nowMillis < it.endMillis }
+        val preferred = listOfNotNull(
+            due?.let { (task, at) -> (if (at < nowMillis) "마감 지남" else "마감 임박") + " · " + task.title },
+            ongoing?.let { "진행 중 · " + it.title },
+            syncedSnapshot.summaryLines.firstOrNull { it.isNotBlank() }?.trim(),
+            todos.firstOrNull { !it.isDone && it.isPriority }?.title
+        )
+        BriefingEngine.buildKeyThreeLines(todos, events, nowMillis, preferred + syncedSnapshot.summaryLines + todos.filterNot { it.isDone }.map { it.title })
+            .filterNot { line -> line == headerHint || preferred.any { line.endsWith(" · $it") } }
     }
     val orderedSections = remember(settings.homeSectionOrder) {
         HomeSection.normalizeOrder(settings.homeSectionOrder)
@@ -276,8 +292,8 @@ fun BriefingScreen(
                         lineHeight = 40.sp
                     )
                     Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = kw(timeCopy.subtext),
+                    if (headerHint.isNotEmpty()) Text(
+                        text = kw(headerHint),
                         color = palette.textSecondary,
                         fontSize = 16.sp,
                         lineHeight = 22.sp
@@ -409,7 +425,7 @@ fun BriefingScreen(
             }
         }
 
-        // 3. 투두 중심 진행률 히어로 카드 (핵심 3줄 제거)
+        // 진행률과 지금 할 일
         item(key = "hero_progress") {
             GlassCard(
                 palette = palette,
@@ -459,19 +475,6 @@ fun BriefingScreen(
                         }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.accentSoft)
-                            .padding(horizontal = 12.dp, vertical = 7.dp)
-                    ) {
-                        Text(
-                            text = "칩 · $chipPreview",
-                            color = palette.accent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -488,6 +491,19 @@ fun BriefingScreen(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
+                if (focusLines.isNotEmpty()) {
+                    var expanded by remember(focusLines) { mutableStateOf(false) }
+                    Text(
+                        text = if (expanded) focusLines.joinToString("\n") else focusLines.first(),
+                        maxLines = if (expanded) 3 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clickable(
+                            onClickLabel = if (expanded) "한 줄로 접기" else "핵심 내용 펼치기"
+                        ) { expanded = !expanded }.padding(vertical = 8.dp)
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1686,7 +1702,8 @@ private fun TodoSwipeRow(
     }
     var side by remember { mutableStateOf(0f) }
     var committing by remember { mutableStateOf(0f) }
-    val reveal = minOf(with(density) { 108.dp.toPx() }, width * .45f)
+    val buzzed = remember(todo.id) { mutableSetOf<Float>() }
+    val reveal = minOf(with(density) { 44.dp.toPx() + 64.sp.toPx() }, width * .45f)
     val threshold = maxOf(reveal * 1.2f, width * .62f)
     val target = when {
         committing != 0f -> committing * width
@@ -1723,13 +1740,14 @@ private fun TodoSwipeRow(
             state = rememberDraggableState { delta ->
                 val previous = drag ?: animated
                 val next = (previous + delta).coerceIn(-width.toFloat(), width.toFloat())
-                if (abs(previous) < threshold && abs(next) >= threshold) {
+                if (abs(next) >= threshold && buzzed.add(next.sign)) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
                 drag = next
             },
             onDragStarted = {
                 drag = animated
+                buzzed.clear()
                 openTodo.value = null
             },
             onDragStopped = { velocity ->
@@ -1737,7 +1755,7 @@ private fun TodoSwipeRow(
                 drag = null
                 // 속도는 버튼 열기와 닫기에만 반영한다.
                 val projected = end + velocity * .075f
-                if (abs(end) >= threshold && projected * end > 0) {
+                if (abs(end) >= threshold) {
                     commit(end.sign)
                 } else if (projected * end > 0 && abs(projected) >= reveal * .4f) {
                     side = end.sign
@@ -1754,7 +1772,10 @@ private fun TodoSwipeRow(
                 todo.isDone -> Icons.Rounded.RadioButtonUnchecked
                 else -> Icons.Rounded.Check
             }
-            val label = if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
+            val action = if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
+            val armed = drag != null && distance >= threshold
+            val label = if (armed) "놓으면 $action" else action
+            val emphasis by animateFloatAsState(if (armed) 1.18f else 1f, tween(100), label = "action")
             Box(Modifier.matchParentSize(), contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart) {
                 Row(
                     Modifier.width(with(density) { distance.toDp() }).padding(horizontal = 4.dp)
@@ -1767,11 +1788,12 @@ private fun TodoSwipeRow(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
-                    if (progress >= .94f) {
-                        Spacer(Modifier.width(5.dp))
-                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
+                    Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp)
+                        .graphicsLayer { scaleX = emphasis; scaleY = emphasis })
+                    Spacer(Modifier.width(5.dp))
+                    Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer { alpha = ((progress - .8f) * 5f).coerceIn(0f, 1f) })
                 }
             }
         }
