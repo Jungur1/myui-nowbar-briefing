@@ -1,11 +1,19 @@
 package com.jungur1.todobriefing.domain
 
+import com.jungur1.todobriefing.sync.BackupDownloads
 import com.jungur1.todobriefing.sync.TodoBackup
 import java.security.MessageDigest
+import java.time.LocalDateTime
 import org.junit.Assert.*
 import org.junit.Test
 
 class TodoBackupTest {
+    @Test fun downloadNamesSortByLocalTimeAndIncludeMilliseconds() {
+        val time = LocalDateTime.of(2026, 12, 17, 2, 3, 4, 5000000)
+        assertEquals("todo-20261217-020304-005.json", BackupDownloads.fileName(time))
+        assertTrue(BackupDownloads.fileName(time) < BackupDownloads.fileName(time.plusNanos(1000000)))
+    }
+
     private val token = "local-only-test-token"
     private fun backup(note: String): ByteArray {
         val data = """{"format":"todo-briefing/v1","createdAt":1,"todos":[],"list_colors":[],"journals":[{"day":"2026-12-17","note":"$note","revision":1}]}"""
