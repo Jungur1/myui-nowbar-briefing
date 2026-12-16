@@ -954,8 +954,7 @@ private fun EventsSectionCard(
                 fontSize = 13.sp
             )
         } else {
-            var expanded by remember(title) { mutableStateOf(false) }
-            val visibleEvents = if (expanded) events else events.take(3)
+            val visibleEvents = events.take(3)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 visibleEvents.forEach { event ->
                     val isPassed = highlightStatus && !event.isAllDay && event.endMillis <= nowMillis
