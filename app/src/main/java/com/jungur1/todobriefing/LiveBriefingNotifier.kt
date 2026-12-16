@@ -61,10 +61,20 @@ object LiveBriefingNotifier {
 
     private fun segmentColorsFor(slot: TimeOfDaySlot): Triple<Int, Int, Int> {
         return when (slot) {
+            TimeOfDaySlot.DAWN -> Triple(
+                0xFF14B8A6.toInt(),
+                0xFF0F766E.toInt(),
+                0xFF6366F1.toInt()
+            )
             TimeOfDaySlot.MORNING -> Triple(
                 0xFF3B82F6.toInt(),
                 0xFF60A5FA.toInt(),
                 0xFF93C5FD.toInt()
+            )
+            TimeOfDaySlot.LUNCH -> Triple(
+                0xFFF59E0B.toInt(),
+                0xFFFB923C.toInt(),
+                0xFFFBBF24.toInt()
             )
             TimeOfDaySlot.AFTERNOON -> Triple(
                 0xFF0EA5E9.toInt(),

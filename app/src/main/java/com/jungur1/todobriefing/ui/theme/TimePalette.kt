@@ -27,11 +27,35 @@ data class TimeGlassPalette(
 object TimePalettes {
 
     fun forSlot(slot: TimeOfDaySlot, forceDark: Boolean? = null): TimeGlassPalette {
-        val useDark = forceDark ?: (slot == TimeOfDaySlot.EVENING || slot == TimeOfDaySlot.NIGHT)
+        val useDark = forceDark ?: (
+            slot == TimeOfDaySlot.DAWN ||
+                slot == TimeOfDaySlot.EVENING ||
+                slot == TimeOfDaySlot.NIGHT
+            )
         return if (useDark) darkPaletteFor(slot) else lightPaletteFor(slot)
     }
 
     private fun lightPaletteFor(slot: TimeOfDaySlot): TimeGlassPalette = when (slot) {
+        TimeOfDaySlot.DAWN -> TimeGlassPalette(
+            slot = slot,
+            isDark = false,
+            bgTop = Color(0xFFE6ECF5),
+            bgMid = Color(0xFFDBE7F0),
+            bgBottom = Color(0xFFD0DCEB),
+            orbPrimary = Color(0x480F766E),
+            orbSecondary = Color(0x446366F1),
+            glassFill = Color(0xCCFFFFFF),
+            solidFallbackFill = Color(0xFFF6FAFC),
+            glassBorderStart = Color(0xE6FFFFFF),
+            glassBorderEnd = Color(0x44FFFFFF),
+            textPrimary = Color(0xFF0F172A),
+            textSecondary = Color(0xFF475569),
+            accent = Color(0xFF0F766E),
+            accentSoft = Color(0x220F766E),
+            success = Color(0xFF059669),
+            warning = Color(0xFFD97706),
+            danger = Color(0xFFDC2626)
+        )
         TimeOfDaySlot.MORNING -> TimeGlassPalette(
             slot = slot,
             isDark = false,
@@ -48,6 +72,26 @@ object TimePalettes {
             textSecondary = Color(0xFF475569),
             accent = Color(0xFF2563EB),
             accentSoft = Color(0x222563EB),
+            success = Color(0xFF059669),
+            warning = Color(0xFFD97706),
+            danger = Color(0xFFDC2626)
+        )
+        TimeOfDaySlot.LUNCH -> TimeGlassPalette(
+            slot = slot,
+            isDark = false,
+            bgTop = Color(0xFFFFF6E5),
+            bgMid = Color(0xFFFFF0D4),
+            bgBottom = Color(0xFFFDE6C4),
+            orbPrimary = Color(0x52F59E0B),
+            orbSecondary = Color(0x44FB923C),
+            glassFill = Color(0xCCFFFFFF),
+            solidFallbackFill = Color(0xFFFFFBF5),
+            glassBorderStart = Color(0xEBFFFFFF),
+            glassBorderEnd = Color(0x48FFFFFF),
+            textPrimary = Color(0xFF1C1917),
+            textSecondary = Color(0xFF57534E),
+            accent = Color(0xFFD97706),
+            accentSoft = Color(0x24D97706),
             success = Color(0xFF059669),
             warning = Color(0xFFD97706),
             danger = Color(0xFFDC2626)
@@ -115,6 +159,26 @@ object TimePalettes {
     }
 
     private fun darkPaletteFor(slot: TimeOfDaySlot): TimeGlassPalette = when (slot) {
+        TimeOfDaySlot.DAWN -> TimeGlassPalette(
+            slot = slot,
+            isDark = true,
+            bgTop = Color(0xFF091522),
+            bgMid = Color(0xFF0F2030),
+            bgBottom = Color(0xFF07101B),
+            orbPrimary = Color(0x4D14B8A6),
+            orbSecondary = Color(0x3D6366F1),
+            glassFill = Color(0x30FFFFFF),
+            solidFallbackFill = Color(0xFF132436),
+            glassBorderStart = Color(0x5999F6E4),
+            glassBorderEnd = Color(0x14FFFFFF),
+            textPrimary = Color(0xFFF0FDFA),
+            textSecondary = Color(0xFF94A3B8),
+            accent = Color(0xFF2DD4BF),
+            accentSoft = Color(0x332DD4BF),
+            success = Color(0xFF34D399),
+            warning = Color(0xFFFBBF24),
+            danger = Color(0xFFF87171)
+        )
         TimeOfDaySlot.MORNING -> TimeGlassPalette(
             slot = slot,
             isDark = true,
@@ -131,6 +195,26 @@ object TimePalettes {
             textSecondary = Color(0xFFCBD5E1),
             accent = Color(0xFF60A5FA),
             accentSoft = Color(0x3360A5FA),
+            success = Color(0xFF34D399),
+            warning = Color(0xFFFBBF24),
+            danger = Color(0xFFF87171)
+        )
+        TimeOfDaySlot.LUNCH -> TimeGlassPalette(
+            slot = slot,
+            isDark = true,
+            bgTop = Color(0xFF241B12),
+            bgMid = Color(0xFF2A2016),
+            bgBottom = Color(0xFF17120D),
+            orbPrimary = Color(0x52F59E0B),
+            orbSecondary = Color(0x44FB923C),
+            glassFill = Color(0x38FFFFFF),
+            solidFallbackFill = Color(0xFF2B2218),
+            glassBorderStart = Color(0x66FDE68A),
+            glassBorderEnd = Color(0x18FFFFFF),
+            textPrimary = Color(0xFFFFFBEB),
+            textSecondary = Color(0xFFD6D3D1),
+            accent = Color(0xFFFBBF24),
+            accentSoft = Color(0x33FBBF24),
             success = Color(0xFF34D399),
             warning = Color(0xFFFBBF24),
             danger = Color(0xFFF87171)

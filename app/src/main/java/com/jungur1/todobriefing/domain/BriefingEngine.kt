@@ -54,8 +54,10 @@ object BriefingEngine {
 
     fun resolveTimeOfDaySlot(hourOfDay: Int): TimeOfDaySlot {
         return when (hourOfDay) {
-            in 5..11 -> TimeOfDaySlot.MORNING
-            in 12..16 -> TimeOfDaySlot.AFTERNOON
+            in 0..4 -> TimeOfDaySlot.DAWN
+            in 5..10 -> TimeOfDaySlot.MORNING
+            in 11..13 -> TimeOfDaySlot.LUNCH
+            in 14..16 -> TimeOfDaySlot.AFTERNOON
             in 17..20 -> TimeOfDaySlot.EVENING
             else -> TimeOfDaySlot.NIGHT
         }
@@ -101,7 +103,9 @@ object BriefingEngine {
 
         // 나우 브리핑식 큰 제목: 날씨 상태 + 시간대, 보조 문장은 핵심 행동 한 줄.
         val slotWord = when (slot) {
+            TimeOfDaySlot.DAWN -> "새벽"
             TimeOfDaySlot.MORNING -> "아침"
+            TimeOfDaySlot.LUNCH -> "점심"
             TimeOfDaySlot.AFTERNOON -> "낮"
             TimeOfDaySlot.EVENING -> "저녁"
             TimeOfDaySlot.NIGHT -> "밤"

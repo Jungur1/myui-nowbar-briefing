@@ -108,11 +108,18 @@ class BriefingEngineTest {
 
     @Test
     fun timeOfDayAndDisplayWindow_workAsExpected() {
-        assertEquals(TimeOfDaySlot.MORNING, BriefingEngine.resolveTimeOfDaySlot(8))
+        assertEquals(TimeOfDaySlot.DAWN, BriefingEngine.resolveTimeOfDaySlot(0))
+        assertEquals(TimeOfDaySlot.DAWN, BriefingEngine.resolveTimeOfDaySlot(4))
+        assertEquals(TimeOfDaySlot.MORNING, BriefingEngine.resolveTimeOfDaySlot(5))
+        assertEquals(TimeOfDaySlot.MORNING, BriefingEngine.resolveTimeOfDaySlot(10))
+        assertEquals(TimeOfDaySlot.LUNCH, BriefingEngine.resolveTimeOfDaySlot(11))
+        assertEquals(TimeOfDaySlot.LUNCH, BriefingEngine.resolveTimeOfDaySlot(13))
         assertEquals(TimeOfDaySlot.AFTERNOON, BriefingEngine.resolveTimeOfDaySlot(14))
-        assertEquals(TimeOfDaySlot.EVENING, BriefingEngine.resolveTimeOfDaySlot(19))
+        assertEquals(TimeOfDaySlot.AFTERNOON, BriefingEngine.resolveTimeOfDaySlot(16))
+        assertEquals(TimeOfDaySlot.EVENING, BriefingEngine.resolveTimeOfDaySlot(17))
+        assertEquals(TimeOfDaySlot.EVENING, BriefingEngine.resolveTimeOfDaySlot(20))
+        assertEquals(TimeOfDaySlot.NIGHT, BriefingEngine.resolveTimeOfDaySlot(21))
         assertEquals(TimeOfDaySlot.NIGHT, BriefingEngine.resolveTimeOfDaySlot(23))
-        assertEquals(TimeOfDaySlot.NIGHT, BriefingEngine.resolveTimeOfDaySlot(2))
 
         assertTrue(BriefingEngine.isWithinDisplayWindow(2, DisplayWindowPolicy.ALWAYS))
         assertFalse(BriefingEngine.isWithinDisplayWindow(2, DisplayWindowPolicy.ACTIVE_HOURS))
@@ -174,6 +181,10 @@ class BriefingEngineTest {
         assertTrue(evening.subtext.contains("1/4"))
         assertTrue(evening.subtext.contains("남은 3개"))
         assertNull(evening.umbrellaLine)
+
+        val sunny = WeatherInfo(conditionText = "맑음", currentTempC = 18)
+        assertEquals("맑은 새벽", BriefingEngine.buildTimeBasedBriefingMessage(TimeOfDaySlot.DAWN, emptyList(), weather = sunny).headline)
+        assertEquals("맑은 점심", BriefingEngine.buildTimeBasedBriefingMessage(TimeOfDaySlot.LUNCH, emptyList(), weather = sunny).headline)
     }
 
     @Test
@@ -357,16 +368,21 @@ class BriefingEngineTest {
     }
 
     @Test
-    fun timePalettes_separateAllFourSlotsInDarkAndLightMode() {
+    fun timePalettes_separateAllSixSlotsInDarkAndLightMode() {
+        assertEquals(6, TimeOfDaySlot.entries.size)
+
         val darkPalettes = TimeOfDaySlot.entries.map { TimePalettes.forSlot(it, forceDark = true) }
         assertTrue(darkPalettes.all { it.isDark })
-        assertEquals(4, darkPalettes.map { it.bgTop }.distinct().size)
-        assertEquals(4, darkPalettes.map { it.accent }.distinct().size)
+        assertEquals(6, darkPalettes.map { it.bgTop }.distinct().size)
+        assertEquals(6, darkPalettes.map { it.accent }.distinct().size)
 
         val lightPalettes = TimeOfDaySlot.entries.map { TimePalettes.forSlot(it, forceDark = false) }
         assertTrue(lightPalettes.none { it.isDark })
-        assertEquals(4, lightPalettes.map { it.bgTop }.distinct().size)
-        assertEquals(4, lightPalettes.map { it.accent }.distinct().size)
+        assertEquals(6, lightPalettes.map { it.bgTop }.distinct().size)
+        assertEquals(6, lightPalettes.map { it.accent }.distinct().size)
+
+        assertTrue(TimePalettes.forSlot(TimeOfDaySlot.DAWN).isDark)
+        assertFalse(TimePalettes.forSlot(TimeOfDaySlot.LUNCH).isDark)
 
         val morningLight = TimePalettes.forSlot(TimeOfDaySlot.MORNING, forceDark = false)
         assertTrue(morningLight.bgTop.blue > morningLight.bgTop.red)

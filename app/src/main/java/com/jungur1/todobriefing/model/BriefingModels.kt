@@ -54,7 +54,9 @@ enum class DisplayWindowPolicy(val label: String, val description: String) {
 }
 
 enum class TimeOfDaySlot(val label: String, val greeting: String) {
+    DAWN("새벽", "고요한 새벽이에요"),
     MORNING("오전", "좋은 아침이에요"),
+    LUNCH("점심", "잠시 쉬어가는 점심이에요"),
     AFTERNOON("오후", "집중하기 좋은 오후예요"),
     EVENING("저녁", "하루를 정리하는 저녁이에요"),
     NIGHT("밤", "편안하게 마무리할 시간이에요")
