@@ -16,6 +16,7 @@ import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
+import com.jungur1.todobriefing.model.DailyCompletionRecord
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.ParsedBriefing
@@ -38,7 +39,8 @@ data class StoredBriefingState(
     val todos: List<BriefingTodo>,
     val settings: BriefingSettings,
     val syncedSnapshot: SyncedBriefingSnapshot = SyncedBriefingSnapshot(),
-    val cachedWeather: WeatherInfo? = null
+    val cachedWeather: WeatherInfo? = null,
+    val completionHistory: List<DailyCompletionRecord> = emptyList()
 )
 
 class BriefingStore(private val context: Context) {
@@ -58,6 +60,8 @@ class BriefingStore(private val context: Context) {
         val GITHUB_REPO = stringPreferencesKey("github_repo")
         val DISMISSED_DATE = stringPreferencesKey("dismissed_date")
         val ACTIVE_DATE = stringPreferencesKey("active_date")
+        val DAY_CLOSED_DATE = stringPreferencesKey("day_closed_date")
+        val COMPLETION_HISTORY_JSON = stringPreferencesKey("completion_history_json")
         val SYNC_SOURCE_MODE = stringPreferencesKey("sync_source_mode")
         val SYNC_FEED_URL = stringPreferencesKey("sync_feed_url")
         val SYNC_AUTH_MODE = stringPreferencesKey("sync_auth_mode")
@@ -101,6 +105,16 @@ class BriefingStore(private val context: Context) {
                 val activeDate = prefs[Keys.ACTIVE_DATE].orEmpty()
                 if (activeDate != today) {
                     val currentTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+                    if (activeDate.isNotBlank() && currentTodos.isNotEmpty()) {
+                        val existingHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
+                        val updatedHistory = BriefingEngine.upsertCompletionRecord(
+                            history = existingHistory,
+                            date = activeDate,
+                            totalCount = currentTodos.size,
+                            completedCount = currentTodos.count { it.isDone }
+                        )
+                        prefs[Keys.COMPLETION_HISTORY_JSON] = encodeCompletionHistory(updatedHistory)
+                    }
                     val (newDate, rolledTodos) = BriefingEngine.rolloverIfNeeded(
                         activeDate = activeDate,
                         todayDate = today,
@@ -115,15 +129,25 @@ class BriefingStore(private val context: Context) {
                     if (prefs[Keys.DISMISSED_DATE] != today) {
                         prefs[Keys.DISMISSED_DATE] = ""
                     }
+                    if (prefs[Keys.DAY_CLOSED_DATE] != today) {
+                        prefs[Keys.DAY_CLOSED_DATE] = ""
+                    }
                 }
             }
         }
         return getState()
     }
 
-    suspend fun addTodo(title: String, isPriority: Boolean = false) {
+    suspend fun addTodo(
+        title: String,
+        isPriority: Boolean = false,
+        due: String? = null,
+        isDailyRoutine: Boolean = false
+    ) {
         val clean = title.trim()
         if (clean.isEmpty()) return
+        val cleanDue = due?.trim()?.ifEmpty { null }
+        val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).toMutableList()
             list.add(
@@ -132,15 +156,19 @@ class BriefingStore(private val context: Context) {
                     title = clean,
                     isDone = false,
                     isPriority = isPriority,
+                    due = cleanDue,
+                    isDailyRoutine = isDailyRoutine,
                     createdAt = System.currentTimeMillis()
                 )
             )
             prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            syncTodayHistoryInPrefs(prefs, today, list)
         }
     }
 
     suspend fun addTodosBulk(titles: List<String>) {
         if (titles.isEmpty()) return
+        val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).toMutableList()
             val now = System.currentTimeMillis()
@@ -159,15 +187,18 @@ class BriefingStore(private val context: Context) {
                 }
             }
             prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            syncTodayHistoryInPrefs(prefs, today, list)
         }
     }
 
     suspend fun toggleTodo(id: String) {
+        val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).map { item ->
                 if (item.id == id) item.copy(isDone = !item.isDone) else item
             }
             prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            syncTodayHistoryInPrefs(prefs, today, list)
         }
     }
 
@@ -181,14 +212,39 @@ class BriefingStore(private val context: Context) {
     }
 
     suspend fun deleteTodo(id: String) {
+        val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).filterNot { it.id == id }
             prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            syncTodayHistoryInPrefs(prefs, today, list)
+        }
+    }
+
+    /**
+     * 하루 마감 처리: 오늘 완료 기록을 7일 보관함에 확정 저장하고,
+     * 버리기로 선택한 미완료 항목을 정리한 뒤 오늘 마감 완료 날짜를 기록한다.
+     */
+    suspend fun closeOutDay(
+        discardIds: Set<String>,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        val today = BriefingEngine.formatTodayDateKey(nowMillis)
+        context.briefingDataStore.edit { prefs ->
+            val currentList = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            syncTodayHistoryInPrefs(prefs, today, currentList)
+            val remaining = if (discardIds.isEmpty()) {
+                currentList
+            } else {
+                currentList.filterNot { it.id in discardIds }
+            }
+            prefs[Keys.TODOS_JSON] = encodeTodos(remaining)
+            prefs[Keys.DAY_CLOSED_DATE] = today
         }
     }
 
     suspend fun completeNextIncompleteTodo(): BriefingTodo? {
         var completedItem: BriefingTodo? = null
+        val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
             val next = list
@@ -199,9 +255,25 @@ class BriefingStore(private val context: Context) {
                 completedItem = next
                 val updated = list.map { if (it.id == next.id) it.copy(isDone = true) else it }
                 prefs[Keys.TODOS_JSON] = encodeTodos(updated)
+                syncTodayHistoryInPrefs(prefs, today, updated)
             }
         }
         return completedItem
+    }
+
+    private fun syncTodayHistoryInPrefs(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        today: String,
+        todos: List<BriefingTodo>
+    ) {
+        val existingHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
+        val updatedHistory = BriefingEngine.upsertCompletionRecord(
+            history = existingHistory,
+            date = today,
+            totalCount = todos.size,
+            completedCount = todos.count { it.isDone }
+        )
+        prefs[Keys.COMPLETION_HISTORY_JSON] = encodeCompletionHistory(updatedHistory)
     }
 
     suspend fun updateSettings(transform: (BriefingSettings) -> BriefingSettings) {
@@ -220,6 +292,7 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.GITHUB_REPO] = next.githubRepo.trim().ifEmpty { BriefingSettings.DEFAULT_GITHUB_REPO }
             prefs[Keys.DISMISSED_DATE] = next.dismissedDate
             prefs[Keys.ACTIVE_DATE] = next.activeDate
+            prefs[Keys.DAY_CLOSED_DATE] = next.dayClosedDate
             prefs[Keys.SYNC_SOURCE_MODE] = next.syncSourceMode.name
             prefs[Keys.SYNC_FEED_URL] = next.syncFeedUrl.trim()
             prefs[Keys.SYNC_AUTH_MODE] = next.syncAuthMode.name
@@ -332,6 +405,7 @@ class BriefingStore(private val context: Context) {
             githubRepo = prefs[Keys.GITHUB_REPO].orEmpty().ifBlank { BriefingSettings.DEFAULT_GITHUB_REPO },
             dismissedDate = prefs[Keys.DISMISSED_DATE].orEmpty(),
             activeDate = prefs[Keys.ACTIVE_DATE].orEmpty(),
+            dayClosedDate = prefs[Keys.DAY_CLOSED_DATE].orEmpty(),
             syncSourceMode = syncSourceMode,
             syncFeedUrl = prefs[Keys.SYNC_FEED_URL].orEmpty(),
             syncAuthMode = syncAuthMode,
@@ -354,11 +428,13 @@ class BriefingStore(private val context: Context) {
         )
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
+        val completionHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
         return StoredBriefingState(
             todos = todos,
             settings = settings,
             syncedSnapshot = snapshot,
-            cachedWeather = cachedWeather
+            cachedWeather = cachedWeather,
+            completionHistory = completionHistory
         )
     }
 
@@ -399,6 +475,9 @@ class BriefingStore(private val context: Context) {
                 if (!todo.due.isNullOrBlank()) {
                     put("due", todo.due)
                 }
+                if (todo.isDailyRoutine) {
+                    put("isDailyRoutine", true)
+                }
                 put("createdAt", todo.createdAt)
             }
             array.put(obj)
@@ -423,11 +502,47 @@ class BriefingStore(private val context: Context) {
                             isDone = obj.optBoolean("isDone", false),
                             isPriority = obj.optBoolean("isPriority", false),
                             due = obj.optString("due").trim().ifEmpty { null },
+                            isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         )
                     )
                 }
             }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeCompletionHistory(records: List<DailyCompletionRecord>): String {
+        val array = JSONArray()
+        for (record in records.takeLast(BriefingEngine.MAX_HISTORY_DAYS)) {
+            array.put(
+                JSONObject().apply {
+                    put("date", record.date)
+                    put("totalCount", record.totalCount)
+                    put("completedCount", record.completedCount)
+                }
+            )
+        }
+        return array.toString()
+    }
+
+    private fun decodeCompletionHistory(json: String): List<DailyCompletionRecord> {
+        if (json.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(json)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val date = obj.optString("date").trim()
+                    if (date.isEmpty()) continue
+                    add(
+                        DailyCompletionRecord(
+                            date = date,
+                            totalCount = obj.optInt("totalCount", 0).coerceAtLeast(0),
+                            completedCount = obj.optInt("completedCount", 0).coerceAtLeast(0)
+                        )
+                    )
+                }
+            }.sortedBy { it.date }.takeLast(BriefingEngine.MAX_HISTORY_DAYS)
         }.getOrDefault(emptyList())
     }
 

@@ -4,10 +4,12 @@ import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
+import com.jungur1.todobriefing.model.DailyCompletionRecord
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.TimeOfDaySlot
 import com.jungur1.todobriefing.model.WeatherInfo
+import com.jungur1.todobriefing.ui.theme.TimePalettes
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -247,5 +249,119 @@ class BriefingEngineTest {
             ),
             normalized
         )
+    }
+
+    @Test
+    fun rolloverIfNeeded_resetsDailyRoutinesAndCarriesIncomplete() {
+        val todos = listOf(
+            BriefingTodo("1", "영양제 먹기", isDone = true, isDailyRoutine = true),
+            BriefingTodo("2", "어제 완료 일반", isDone = true, isDailyRoutine = false),
+            BriefingTodo("3", "미완료 일반", isDone = false, isDailyRoutine = false)
+        )
+        val (newDate, rolled) = BriefingEngine.rolloverIfNeeded("2026-12-15", "2026-12-16", todos)
+        assertEquals("2026-12-16", newDate)
+        assertEquals(2, rolled.size)
+        val routine = rolled.first { it.id == "1" }
+        assertTrue(routine.isDailyRoutine)
+        assertFalse(routine.isDone)
+        assertTrue(rolled.any { it.id == "3" && !it.isDone })
+    }
+
+    @Test
+    fun timedDue_parsesAndReflectsImminentDeadlineInChipText() {
+        val nowCal = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 17, 35, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val now = nowCal.timeInMillis
+        val settings = BriefingSettings(chipFormat = ChipFormat.REMAINING_TODOS)
+
+        val imminentTodos = listOf(
+            BriefingTodo("1", "과제 제출", isDone = false, due = "18:00")
+        )
+        assertEquals("마감 25분", BriefingEngine.buildChipText(imminentTodos, emptyList(), settings, now))
+
+        val overdueTodos = listOf(
+            BriefingTodo("2", "메일 회신", isDone = false, due = "오후 5시")
+        )
+        assertEquals("마감 지남", BriefingEngine.buildChipText(overdueTodos, emptyList(), settings, now))
+
+        val farTodos = listOf(
+            BriefingTodo("3", "밤 독서", isDone = false, due = "22:00")
+        )
+        assertEquals("할일 1", BriefingEngine.buildChipText(farTodos, emptyList(), settings, now))
+
+        val doneImminent = listOf(
+            BriefingTodo("1", "과제 제출", isDone = true, due = "18:00")
+        )
+        assertEquals("오늘 완료", BriefingEngine.buildChipText(doneImminent, emptyList(), settings, now))
+    }
+
+    @Test
+    fun dayCloseHistoryAndStreak_trackSevenDaysCorrectly() {
+        val todos = listOf(BriefingTodo("1", "운동", isDone = true))
+        assertTrue(BriefingEngine.shouldShowDayCloseCard(23, "2026-12-16", "", todos))
+        assertFalse(BriefingEngine.shouldShowDayCloseCard(14, "2026-12-16", "", todos))
+        assertFalse(BriefingEngine.shouldShowDayCloseCard(23, "2026-12-16", "2026-12-16", todos))
+
+        var history = emptyList<DailyCompletionRecord>()
+        for (day in 9..16) {
+            history = BriefingEngine.upsertCompletionRecord(
+                history = history,
+                date = "2026-12-%02d".format(day),
+                totalCount = 4,
+                completedCount = 3
+            )
+        }
+        assertEquals(7, history.size)
+        assertEquals("2026-12-10", history.first().date)
+        assertEquals("2026-12-16", history.last().date)
+
+        val streak = BriefingEngine.calculateStreakDays(
+            history = listOf(
+                DailyCompletionRecord("2026-12-14", 3, 2),
+                DailyCompletionRecord("2026-12-15", 3, 3)
+            ),
+            todayDate = "2026-12-16",
+            todayTodos = todos
+        )
+        assertEquals(3, streak)
+
+        val bars = BriefingEngine.buildWeeklyCompletionBars(
+            history = listOf(DailyCompletionRecord("2026-12-15", 4, 2)),
+            todayDate = "2026-12-16",
+            todayTodos = todos
+        )
+        assertEquals(7, bars.size)
+        assertTrue(bars.last().isToday)
+        assertEquals(100, bars.last().completionPercent)
+        assertEquals(50, bars[5].completionPercent)
+    }
+
+    @Test
+    fun parseSharedCaptureText_splitsSingleAndBulk() {
+        val (isBulkSingle, singleText) = BriefingEngine.parseSharedCaptureText(null, "우유 사기")
+        assertFalse(isBulkSingle)
+        assertEquals("우유 사기", singleText)
+
+        val (isBulkMulti, multiText) = BriefingEngine.parseSharedCaptureText(
+            null,
+            "- 보고서 초안\n- 메일 확인\n- 자료 업로드"
+        )
+        assertTrue(isBulkMulti)
+        assertEquals(3, multiText.lines().size)
+    }
+
+    @Test
+    fun timePalettes_separateAllFourSlotsInDarkAndLightMode() {
+        val darkPalettes = TimeOfDaySlot.entries.map { TimePalettes.forSlot(it, forceDark = true) }
+        assertTrue(darkPalettes.all { it.isDark })
+        assertEquals(4, darkPalettes.map { it.bgTop }.distinct().size)
+        assertEquals(4, darkPalettes.map { it.accent }.distinct().size)
+
+        val lightPalettes = TimeOfDaySlot.entries.map { TimePalettes.forSlot(it, forceDark = false) }
+        assertTrue(lightPalettes.none { it.isDark })
+        assertEquals(4, lightPalettes.map { it.bgTop }.distinct().size)
+        assertEquals(4, lightPalettes.map { it.accent }.distinct().size)
     }
 }

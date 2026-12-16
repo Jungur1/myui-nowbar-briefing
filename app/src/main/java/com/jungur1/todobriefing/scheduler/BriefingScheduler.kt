@@ -26,6 +26,7 @@ import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.sync.BriefingSyncOutcome
 import com.jungur1.todobriefing.sync.BriefingSyncSecretStore
 import com.jungur1.todobriefing.sync.MyuiBriefingSyncClient
+import com.jungur1.todobriefing.widget.TodoBriefingWidgetUpdater
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -346,6 +347,7 @@ object BriefingScheduler {
         schedulePeriodicRefresh(appContext)
         scheduleNextAlarms(appContext, events, nowMillis)
         scheduleMorningAlarm(appContext, settings, nowMillis)
+        TodoBriefingWidgetUpdater.updateAll(appContext)
 
         if (!settings.isLiveEnabled) {
             LiveBriefingNotifier.dismiss(appContext)

@@ -5,11 +5,13 @@ import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
+import com.jungur1.todobriefing.model.DailyCompletionRecord
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.SyncedBriefingTodo
 import com.jungur1.todobriefing.model.TimeBriefingCopy
 import com.jungur1.todobriefing.model.TimeOfDaySlot
 import com.jungur1.todobriefing.model.WeatherInfo
+import com.jungur1.todobriefing.model.WeeklyCompletionDay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -20,6 +22,12 @@ import kotlin.math.roundToInt
 object BriefingEngine {
 
     const val MAX_CHIP_LENGTH = 7
+    const val DUE_SOON_WINDOW_MINUTES = 60
+    const val MAX_HISTORY_DAYS = 7
+
+    private val TIME_HM_REGEX = Regex("(?<!\\d)(\\d{1,2}):(\\d{2})(?!\\d)")
+    private val DATE_YMD_REGEX = Regex("(\\d{4})-(\\d{2})-(\\d{2})")
+    private val KOREAN_MERIDIEM_TIME_REGEX = Regex("(오전|오후)\\s*(\\d{1,2})(?::(\\d{2})|시(?:\\s*(\\d{1,2})분)?)")
 
     /**
      * 진행률은 시간 기준이 아닌 할 일 완료율(%)로 자동 계산한다.
@@ -254,7 +262,8 @@ object BriefingEngine {
                 result[matchIndex] = cur.copy(
                     isDone = cur.isDone || item.isDone,
                     isPriority = cur.isPriority || item.isPriority,
-                    due = item.due ?: cur.due
+                    due = item.due ?: cur.due,
+                    isDailyRoutine = cur.isDailyRoutine || item.isDailyRoutine
                 )
             } else {
                 result += BriefingTodo(
@@ -263,6 +272,7 @@ object BriefingEngine {
                     isDone = item.isDone,
                     isPriority = item.isPriority,
                     due = item.due,
+                    isDailyRoutine = item.isDailyRoutine,
                     createdAt = nowMillis + offset
                 )
                 offset++
@@ -347,7 +357,100 @@ object BriefingEngine {
     }
 
     /**
+     * 시간형 마감 문자열("18:00", "오후 6시 30분", "2026-12-16 14:30" 등)을 epoch millis로 변환한다.
+     * 시각 정보가 없으면 null을 반환한다.
+     */
+    fun parseDueTimeMillis(due: String?, nowMillis: Long): Long? {
+        val raw = due?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+
+        var hour: Int? = null
+        var minute: Int? = null
+
+        val krMatch = KOREAN_MERIDIEM_TIME_REGEX.find(raw)
+        if (krMatch != null) {
+            val period = krMatch.groupValues[1]
+            val h = krMatch.groupValues[2].toIntOrNull()
+            val m = krMatch.groupValues[3].toIntOrNull()
+                ?: krMatch.groupValues[4].toIntOrNull()
+                ?: 0
+            if (h != null && h in 1..12 && m in 0..59) {
+                hour = when {
+                    period == "오전" && h == 12 -> 0
+                    period == "오후" && h != 12 -> h + 12
+                    else -> h
+                }
+                minute = m
+            }
+        } else {
+            val hmMatch = TIME_HM_REGEX.find(raw)
+            if (hmMatch != null) {
+                val h = hmMatch.groupValues[1].toIntOrNull()
+                val m = hmMatch.groupValues[2].toIntOrNull()
+                if (h != null && m != null && h in 0..23 && m in 0..59) {
+                    hour = h
+                    minute = m
+                }
+            }
+        }
+
+        if (hour == null || minute == null) return null
+
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = nowMillis
+            val dateMatch = DATE_YMD_REGEX.find(raw)
+            if (dateMatch != null) {
+                val y = dateMatch.groupValues[1].toIntOrNull()
+                val mo = dateMatch.groupValues[2].toIntOrNull()
+                val d = dateMatch.groupValues[3].toIntOrNull()
+                if (y != null && mo != null && d != null) {
+                    set(Calendar.YEAR, y)
+                    set(Calendar.MONTH, mo - 1)
+                    set(Calendar.DAY_OF_MONTH, d)
+                }
+            }
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    /**
+     * 마감 시각이 임박(기본 60분 이내)했거나 오늘 마감 시각이 지난 미완료 할 일 중 가장 급한 1건을 반환한다.
+     */
+    fun findImminentDueTodo(
+        todos: List<BriefingTodo>,
+        nowMillis: Long,
+        windowMinutes: Int = DUE_SOON_WINDOW_MINUTES
+    ): Pair<BriefingTodo, Long>? {
+        val windowMs = windowMinutes * 60_000L
+        val maxOverdueMs = 12 * 60 * 60_000L
+        return todos
+            .asSequence()
+            .filter { !it.isDone && !it.due.isNullOrBlank() }
+            .mapNotNull { todo ->
+                val dueMs = parseDueTimeMillis(todo.due, nowMillis) ?: return@mapNotNull null
+                val diff = dueMs - nowMillis
+                if (diff <= windowMs && diff >= -maxOverdueMs) todo to dueMs else null
+            }
+            .minByOrNull { it.second }
+    }
+
+    /**
+     * 임박한 마감 할 일에 대한 칩 문구(7자 이내)를 생성한다.
+     */
+    fun buildImminentDueChipText(dueMillis: Long, nowMillis: Long): String {
+        val diffMs = dueMillis - nowMillis
+        if (diffMs < 0L) return "마감 지남"
+        val remainingMin = ((diffMs + 59_999L) / 60_000L).toInt()
+        return if (remainingMin <= 1) "곧 마감" else "마감 ${remainingMin}분"
+    }
+
+    /**
      * 상태바 칩 짧은 텍스트를 자동 생성하고 7자 이내로 안전하게 축약한다.
+     * 시간형 마감이 임박(60분 이내)하거나 지난 미완료 할 일이 있으면 칩 문구에 우선 반영한다.
      */
     fun buildChipText(
         todos: List<BriefingTodo>,
@@ -359,34 +462,43 @@ object BriefingEngine {
         val raw = if (settings.useManualOverride && settings.manualChipText.isNotBlank()) {
             settings.manualChipText.trim()
         } else {
-            when (settings.chipFormat) {
-                ChipFormat.REMAINING_TODOS -> {
-                    val remaining = todos.count { !it.isDone }
-                    when {
-                        todos.isEmpty() -> syncedChipText.trim().ifEmpty { "브리핑" }
-                        remaining == 0 -> "오늘 완료"
-                        else -> "할일 $remaining"
+            val imminent = if (settings.chipFormat != ChipFormat.MANUAL && nowMillis > 0L) {
+                findImminentDueTodo(todos, nowMillis)
+            } else {
+                null
+            }
+            if (imminent != null) {
+                buildImminentDueChipText(imminent.second, nowMillis)
+            } else {
+                when (settings.chipFormat) {
+                    ChipFormat.REMAINING_TODOS -> {
+                        val remaining = todos.count { !it.isDone }
+                        when {
+                            todos.isEmpty() -> syncedChipText.trim().ifEmpty { "브리핑" }
+                            remaining == 0 -> "오늘 완료"
+                            else -> "할일 $remaining"
+                        }
                     }
-                }
-                ChipFormat.COMPLETION_PERCENT -> {
-                    val pct = calculateTodoCompletionPercent(todos)
-                    if (todos.isNotEmpty() && pct == 100) "완료!" else "$pct%"
-                }
-                ChipFormat.NEXT_EVENT_TIME -> {
-                    val next = findNextUpcomingEvent(events, nowMillis)
-                    when {
-                        next == null -> {
+                    ChipFormat.COMPLETION_PERCENT -> {
+                        val pct = calculateTodoCompletionPercent(todos)
+                        if (todos.isNotEmpty() && pct == 100) "완료!" else "$pct%"
+                    }
+                    ChipFormat.NEXT_EVENT_TIME -> {
+                        val next = findNextUpcomingEvent(events, nowMillis)
+                        when {
+                            next == null -> {
+                                val remaining = todos.count { !it.isDone }
+                                if (remaining == 0 && todos.isNotEmpty()) "오늘 완료" else "할일 $remaining"
+                            }
+                            next.isAllDay -> "종일 일정"
+                            else -> formatTimeHm(next.startMillis)
+                        }
+                    }
+                    ChipFormat.MANUAL -> {
+                        settings.manualChipText.trim().ifEmpty {
                             val remaining = todos.count { !it.isDone }
                             if (remaining == 0 && todos.isNotEmpty()) "오늘 완료" else "할일 $remaining"
                         }
-                        next.isAllDay -> "종일 일정"
-                        else -> formatTimeHm(next.startMillis)
-                    }
-                }
-                ChipFormat.MANUAL -> {
-                    settings.manualChipText.trim().ifEmpty {
-                        val remaining = todos.count { !it.isDone }
-                        if (remaining == 0 && todos.isNotEmpty()) "오늘 완료" else "할일 $remaining"
                     }
                 }
             }
@@ -417,7 +529,8 @@ object BriefingEngine {
         val completedCount = todos.size - remainingCount
         val chip = buildChipText(todos, events, settings, nowMillis, syncedChipText)
         val nextEvent = findNextUpcomingEvent(events, nowMillis)
-        val nextTodo = todos
+        val imminentDue = if (nowMillis > 0L) findImminentDueTodo(todos, nowMillis) else null
+        val nextTodo = imminentDue?.first ?: todos
             .filter { !it.isDone }
             .sortedWith(compareByDescending<BriefingTodo> { it.isPriority }.thenBy { it.createdAt })
             .firstOrNull()
@@ -431,6 +544,11 @@ object BriefingEngine {
 
         // ProgressStyle 알림은 본문이 1줄로 보일 수 있으므로 핵심 1줄 요약으로 압축한다.
         val autoBody = when {
+            imminentDue != null -> {
+                val dueLabel = imminentDue.first.due?.trim().orEmpty()
+                val statusTag = if (imminentDue.second < nowMillis) "마감 지남" else "마감 임박"
+                "$statusTag $dueLabel · ${imminentDue.first.title}"
+            }
             nextEvent != null && nextTodo != null -> {
                 val timeTag = if (nextEvent.isAllDay) "종일" else formatTimeHm(nextEvent.startMillis)
                 "다음 $timeTag ${nextEvent.title}\n할 일: ${nextTodo.title}"
@@ -483,7 +601,9 @@ object BriefingEngine {
     }
 
     /**
-     * 날짜가 바뀌면 완료된 어제 할 일은 정리하고 미완료 할 일만 오늘로 이월한다.
+     * 날짜가 바뀌면:
+     * - 매일 루틴(isDailyRoutine = true)은 완료 여부와 상관없이 유지하고 미완료(isDone = false)로 초기화한다.
+     * - 일반 할 일은 완료된 어제 항목을 정리하고 미완료 항목만 오늘로 이월한다.
      */
     fun rolloverIfNeeded(
         activeDate: String,
@@ -493,8 +613,166 @@ object BriefingEngine {
         if (activeDate.isBlank() || activeDate == todayDate) {
             return todayDate to todos
         }
-        val carriedOver = todos.filter { !it.isDone }
+        val carriedOver = todos.mapNotNull { todo ->
+            when {
+                todo.isDailyRoutine -> todo.copy(isDone = false)
+                !todo.isDone -> todo
+                else -> null
+            }
+        }
         return todayDate to carriedOver
+    }
+
+    /**
+     * 하루 마감 카드 노출 여부 (22:00~02:59, 오늘 할 일이 있고 아직 마감하지 않았을 때).
+     */
+    fun shouldShowDayCloseCard(
+        hourOfDay: Int,
+        todayDate: String,
+        dayClosedDate: String,
+        todos: List<BriefingTodo>
+    ): Boolean {
+        if (todos.isEmpty()) return false
+        if (dayClosedDate == todayDate) return false
+        return hourOfDay >= 22 || hourOfDay < 3
+    }
+
+    /**
+     * 일별 완료 기록을 갱신하고 최신 [maxDays](기본 7)일치만 유지한다.
+     */
+    fun upsertCompletionRecord(
+        history: List<DailyCompletionRecord>,
+        date: String,
+        totalCount: Int,
+        completedCount: Int,
+        maxDays: Int = MAX_HISTORY_DAYS
+    ): List<DailyCompletionRecord> {
+        if (date.isBlank()) return history.takeLast(maxDays)
+        val filtered = history.filterNot { it.date == date }.toMutableList()
+        if (totalCount > 0 || completedCount > 0) {
+            filtered += DailyCompletionRecord(
+                date = date,
+                totalCount = totalCount.coerceAtLeast(0),
+                completedCount = completedCount.coerceIn(0, totalCount.coerceAtLeast(0))
+            )
+        }
+        return filtered
+            .sortedBy { it.date }
+            .takeLast(maxDays)
+    }
+
+    /**
+     * 완료 기록(7일 보관)과 오늘 실시간 할 일을 합산해 연속 달성 일수(1개 이상 완료한 연속 날짜 수)를 계산한다.
+     */
+    fun calculateStreakDays(
+        history: List<DailyCompletionRecord>,
+        todayDate: String,
+        todayTodos: List<BriefingTodo>
+    ): Int {
+        val byDate = history.associateBy { it.date }.toMutableMap()
+        if (todayDate.isNotBlank() && todayTodos.isNotEmpty()) {
+            byDate[todayDate] = DailyCompletionRecord(
+                date = todayDate,
+                totalCount = todayTodos.size,
+                completedCount = todayTodos.count { it.isDone }
+            )
+        }
+        val baseCal = parseDateKeyToCalendar(todayDate) ?: return 0
+        val todayDone = (byDate[todayDate]?.completedCount ?: 0) > 0
+        if (!todayDone) {
+            baseCal.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        var streak = 0
+        for (i in 0 until MAX_HISTORY_DAYS) {
+            val key = formatTodayDateKey(baseCal.timeInMillis)
+            val rec = byDate[key]
+            if (rec != null && rec.completedCount > 0) {
+                streak++
+                baseCal.add(Calendar.DAY_OF_YEAR, -1)
+            } else {
+                break
+            }
+        }
+        return streak
+    }
+
+    /**
+     * 오늘 포함 최근 7일 주간 완료 막대 데이터를 생성한다.
+     */
+    fun buildWeeklyCompletionBars(
+        history: List<DailyCompletionRecord>,
+        todayDate: String,
+        todayTodos: List<BriefingTodo>
+    ): List<WeeklyCompletionDay> {
+        val byDate = history.associateBy { it.date }.toMutableMap()
+        if (todayDate.isNotBlank()) {
+            byDate[todayDate] = DailyCompletionRecord(
+                date = todayDate,
+                totalCount = todayTodos.size,
+                completedCount = todayTodos.count { it.isDone }
+            )
+        }
+        val todayCal = parseDateKeyToCalendar(todayDate) ?: Calendar.getInstance()
+        val dowLabels = arrayOf("", "일", "월", "화", "수", "목", "금", "토")
+        return (MAX_HISTORY_DAYS - 1 downTo 0).map { daysAgo ->
+            val cal = (todayCal.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_YEAR, -daysAgo)
+            }
+            val dateKey = formatTodayDateKey(cal.timeInMillis)
+            val rec = byDate[dateKey]
+            WeeklyCompletionDay(
+                date = dateKey,
+                dayOfWeekLabel = dowLabels.getOrElse(cal.get(Calendar.DAY_OF_WEEK)) { "" },
+                totalCount = rec?.totalCount ?: 0,
+                completedCount = rec?.completedCount ?: 0,
+                completionPercent = rec?.completionPercent ?: 0,
+                isToday = daysAgo == 0
+            )
+        }
+    }
+
+    /**
+     * Android 공유 시트(ACTION_SEND) 텍스트를 단일 할 일 또는 여러 줄 할 일로 정리한다.
+     * Pair(isBulk, cleanedText) 반환.
+     */
+    fun parseSharedCaptureText(subject: String?, text: String?): Pair<Boolean, String> {
+        val cleanText = text?.trim().orEmpty()
+        val cleanSubject = subject?.trim().orEmpty()
+        val combined = when {
+            cleanText.isNotEmpty() -> cleanText
+            cleanSubject.isNotEmpty() -> cleanSubject
+            else -> ""
+        }
+        if (combined.isEmpty()) return false to ""
+        val lines = parseBulkTodos(combined)
+        return if (lines.size >= 2) {
+            true to lines.joinToString("\n")
+        } else {
+            val single = lines.firstOrNull() ?: combined.lines().firstOrNull()?.trim().orEmpty()
+            val withSubject = if (cleanSubject.isNotEmpty() && !single.contains(cleanSubject) && single.startsWith("http")) {
+                "$cleanSubject — $single"
+            } else {
+                single
+            }
+            false to withSubject
+        }
+    }
+
+    private fun parseDateKeyToCalendar(dateKey: String): Calendar? {
+        val parts = dateKey.trim().split("-")
+        if (parts.size != 3) return null
+        val y = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val d = parts[2].toIntOrNull() ?: return null
+        return Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, m - 1)
+            set(Calendar.DAY_OF_MONTH, d)
+            set(Calendar.HOUR_OF_DAY, 12)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
     }
 
     /**

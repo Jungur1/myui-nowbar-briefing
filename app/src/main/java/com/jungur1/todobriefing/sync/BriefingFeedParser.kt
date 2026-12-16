@@ -272,13 +272,19 @@ object BriefingFeedParser {
                                 item.optBoolean("isDone", item.optBoolean("completed", false))
                             )
                             val due = parseOptionalString(item, "due", "deadline", "dueTime", "dueAt")
+                            val repeatText = parseOptionalString(item, "repeat", "recurrence")?.lowercase()
+                            val isDailyRoutine = item.optBoolean(
+                                "isDailyRoutine",
+                                item.optBoolean("daily", repeatText in setOf("daily", "매일", "everyday"))
+                            )
                             add(
                                 SyncedBriefingTodo(
                                     id = id,
                                     title = title,
                                     isPriority = priority,
                                     isDone = done,
-                                    due = due
+                                    due = due,
+                                    isDailyRoutine = isDailyRoutine
                                 )
                             )
                         }

@@ -50,6 +50,7 @@ import com.jungur1.todobriefing.ui.BriefingScreen
 import com.jungur1.todobriefing.ui.DiagnosticsScreen
 import com.jungur1.todobriefing.ui.LayoutCustomizeScreen
 import com.jungur1.todobriefing.ui.BriefingSyncUiState
+import com.jungur1.todobriefing.ui.QuickCaptureRequest
 import com.jungur1.todobriefing.ui.SettingsScreen
 import com.jungur1.todobriefing.ui.UpdaterUiState
 import com.jungur1.todobriefing.ui.components.LiquidGlassBackground
@@ -67,6 +68,10 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        const val ACTION_QUICK_ADD_TODO = "com.jungur1.todobriefing.ACTION_QUICK_ADD_TODO"
+    }
+
     private lateinit var store: BriefingStore
     private lateinit var secretStore: BriefingSyncSecretStore
 
@@ -77,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var lastSyncLabelState by mutableStateOf("동기화 대기")
     private var updaterUiState by mutableStateOf(UpdaterUiState())
     private var briefingSyncUiState by mutableStateOf(BriefingSyncUiState())
+    private var quickCaptureRequestState by mutableStateOf<QuickCaptureRequest?>(null)
     private var pendingApkFile: File? = null
 
     private val notifPermissionLauncher = registerForActivityResult(
@@ -151,6 +157,7 @@ class MainActivity : ComponentActivity() {
             BriefingScheduler.schedulePeriodicRefresh(applicationContext)
             syncNow(forceIfDismissed = false)
         }
+        handleIncomingIntent(intent)
 
         setContent {
             val stored by store.stateFlow.collectAsState(
@@ -221,10 +228,13 @@ class MainActivity : ComponentActivity() {
                                 weather = effectiveWeather,
                                 settings = stored.settings,
                                 syncedSnapshot = stored.syncedSnapshot,
+                                completionHistory = stored.completionHistory,
                                 diagnostics = diagnosticsState,
                                 palette = palette,
                                 reduceTransparency = effectiveReduceTransparency,
                                 lastSyncLabel = lastSyncLabelState,
+                                quickCaptureRequest = quickCaptureRequestState,
+                                onQuickCaptureConsumed = { quickCaptureRequestState = null },
                                 onToggleLive = { enabled ->
                                     lifecycleScope.launch {
                                         store.updateSettings {
@@ -273,9 +283,9 @@ class MainActivity : ComponentActivity() {
                                         syncNow(forceIfDismissed = false)
                                     }
                                 },
-                                onAddTodo = { title, priority ->
+                                onAddTodo = { title, priority, due, isDailyRoutine ->
                                     lifecycleScope.launch {
-                                        store.addTodo(title, priority)
+                                        store.addTodo(title, priority, due, isDailyRoutine)
                                         syncNow(forceIfDismissed = false)
                                     }
                                 },
@@ -284,6 +294,17 @@ class MainActivity : ComponentActivity() {
                                     lifecycleScope.launch {
                                         store.addTodosBulk(parsed)
                                         syncNow(forceIfDismissed = false)
+                                    }
+                                },
+                                onCloseOutDay = { discardIds ->
+                                    lifecycleScope.launch {
+                                        store.closeOutDay(discardIds)
+                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        Toast.makeText(
+                                            this@MainActivity,
+                                            "오늘 하루 마감을 기록했습니다.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 },
                                 onOpenScreen = { screen ->
@@ -414,6 +435,39 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type?.startsWith("text/") == true) {
+                    val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                    val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    val (isBulk, cleaned) = BriefingEngine.parseSharedCaptureText(subject, sharedText)
+                    if (cleaned.isNotBlank()) {
+                        quickCaptureRequestState = QuickCaptureRequest(
+                            id = System.currentTimeMillis(),
+                            isBulk = isBulk,
+                            initialText = cleaned
+                        )
+                    }
+                }
+            }
+            ACTION_QUICK_ADD_TODO -> {
+                quickCaptureRequestState = QuickCaptureRequest(
+                    id = System.currentTimeMillis(),
+                    isBulk = false,
+                    initialText = ""
+                )
             }
         }
     }

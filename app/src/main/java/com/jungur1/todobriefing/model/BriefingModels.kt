@@ -1,12 +1,35 @@
 package com.jungur1.todobriefing.model
 
+import kotlin.math.roundToInt
+
 data class BriefingTodo(
     val id: String,
     val title: String,
     val isDone: Boolean = false,
     val isPriority: Boolean = false,
     val due: String? = null,
+    val isDailyRoutine: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+data class DailyCompletionRecord(
+    val date: String,
+    val totalCount: Int,
+    val completedCount: Int
+) {
+    val completionPercent: Int
+        get() = if (totalCount <= 0) 0 else ((completedCount.toDouble() / totalCount.toDouble()) * 100.0)
+            .roundToInt()
+            .coerceIn(0, 100)
+}
+
+data class WeeklyCompletionDay(
+    val date: String,
+    val dayOfWeekLabel: String,
+    val totalCount: Int,
+    val completedCount: Int,
+    val completionPercent: Int,
+    val isToday: Boolean
 )
 
 data class CalendarEvent(
@@ -168,6 +191,7 @@ data class BriefingSettings(
     val githubRepo: String = DEFAULT_GITHUB_REPO,
     val dismissedDate: String = "",
     val activeDate: String = "",
+    val dayClosedDate: String = "",
     val syncSourceMode: BriefingSyncSourceMode = BriefingSyncSourceMode.NONE,
     val syncFeedUrl: String = "",
     val syncAuthMode: BriefingAuthMode = BriefingAuthMode.NONE,
@@ -198,7 +222,8 @@ data class SyncedBriefingTodo(
     val title: String,
     val isPriority: Boolean = false,
     val isDone: Boolean = false,
-    val due: String? = null
+    val due: String? = null,
+    val isDailyRoutine: Boolean = false
 )
 
 data class ParsedBriefing(
