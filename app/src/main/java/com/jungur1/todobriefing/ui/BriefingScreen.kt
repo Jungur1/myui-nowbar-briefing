@@ -197,16 +197,16 @@ fun BriefingScreen(
                     Text(
                         text = kw(timeCopy.headline),
                         color = palette.textPrimary,
-                        fontSize = 21.sp,
+                        fontSize = 34.sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = 27.sp
+                        lineHeight = 40.sp
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = kw(timeCopy.subtext),
                         color = palette.textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp
                     )
                 }
 

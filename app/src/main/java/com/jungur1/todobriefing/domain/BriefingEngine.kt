@@ -83,9 +83,30 @@ object BriefingEngine {
             parts += "오늘 일정 ${events.size}건"
         }
 
+        // 나우 브리핑식 큰 제목: 날씨 상태 + 시간대, 보조 문장은 핵심 행동 한 줄.
+        val slotWord = when (slot) {
+            TimeOfDaySlot.MORNING -> "아침"
+            TimeOfDaySlot.AFTERNOON -> "낮"
+            TimeOfDaySlot.EVENING -> "저녁"
+            TimeOfDaySlot.NIGHT -> "밤"
+        }
+        val headline = when {
+            weather?.isSnowExpected() == true -> "눈 오는 $slotWord"
+            weather?.isRainExpected() == true -> "비 오는 $slotWord"
+            weather != null && weather.conditionText.contains("맑") -> "맑은 $slotWord"
+            weather != null && weather.conditionText.contains("흐림") -> "흐린 $slotWord"
+            else -> slot.greeting
+        }
+        val subline = when {
+            weather?.isRainExpected() == true || weather?.isSnowExpected() == true ->
+                "잊지 말고 우산을 챙기세요."
+            remaining > 0 -> "오늘 할 일이 ${remaining}개 남았습니다."
+            total > 0 -> "오늘 할 일을 모두 마쳤습니다."
+            else -> parts.joinToString(" · ")
+        }
         return TimeBriefingCopy(
-            headline = slot.greeting,
-            subtext = parts.joinToString(" · "),
+            headline = headline,
+            subtext = subline + "\n" + parts.joinToString(" · "),
             toneLabel = "${slot.label} 브리핑",
             umbrellaLine = buildUmbrellaReminder(weather)
         )
