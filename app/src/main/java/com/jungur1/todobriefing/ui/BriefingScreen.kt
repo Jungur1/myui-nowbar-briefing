@@ -112,6 +112,8 @@ import androidx.compose.ui.unit.sp
 import com.jungur1.todobriefing.LiveDiagnostics
 import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.domain.KoreanLineBreak
+import com.jungur1.todobriefing.domain.calendarTodosForDay
+import com.jungur1.todobriefing.domain.categoryName
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
@@ -194,9 +196,7 @@ fun BriefingScreen(
     var selected by remember(todayDateKey, todoExpanded) { mutableStateOf(todayDateKey) }
     var marked by remember(selected, todoExpanded) { mutableStateOf(setOf<String>()) }
     val context = LocalContext.current
-    val dayItems = BriefingEngine.todosForDay(allTodos, selected).map {
-        if (selected != todayDateKey && it.isDailyRoutine) it.copy(isDone = false) else it
-    }
+    val dayItems = calendarTodosForDay(allTodos, selected, todayDateKey)
     val late = allTodos.filter { !it.isDone && !it.isDailyRoutine &&
         (it.date ?: BriefingEngine.formatTodayDateKey(it.createdAt)) < minOf(selected, todayDateKey) }
     val dateLabel = remember(nowMillis) {
@@ -276,35 +276,13 @@ fun BriefingScreen(
                         DayButton(selected) { selected = it }
                         Text("오늘 $completedCount/${todos.size} · $completionPercent%", color = palette.accent)
                     }
-                    val cal = Calendar.getInstance().apply {
-                        val d = LocalDate.parse(selected)
-                        set(d.year, d.monthValue - 1, d.dayOfMonth)
-                    }
-                    val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
-                    cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
-                    val offset = cal.get(java.util.Calendar.DAY_OF_WEEK) - 1
-                    val end = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
-                    for (week in -1 until (offset + end + 6) / 7) {
-                        Row(Modifier.fillMaxWidth()) {
-                            repeat(7) { col ->
-                                val n = week * 7 + col - offset + 1
-                                val key = selected.take(8) + n.toString().padStart(2, '0')
-                                Box(Modifier.weight(1f).clickable(enabled = week >= 0 && n in 1..end) {
-                                    selected = key
-                                }.padding(2.dp), contentAlignment = Alignment.Center) {
-                                    Text(if (week < 0) "일월화수목금토"[col].toString() else if (n in 1..end) "$n" else "",
-                                        modifier = Modifier.background(if (n == day) palette.accentSoft else Color.Transparent, CircleShape).padding(6.dp),
-                                        color = if (n == day) palette.accent else palette.textPrimary,
-                                        fontWeight = if (n == day) FontWeight.Bold else FontWeight.Normal)
-                                    if (week >= 0 && n in 1..end) Row(Modifier.align(Alignment.BottomCenter)) {
-                                        remember(allTodos, key) { BriefingEngine.todosForDay(allTodos, key).distinctBy { it.listName }.take(5) }.forEach {
-                                            Box(Modifier.size(6.dp).background(it.tint(), CircleShape))
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    TodoMonthGrid(
+                        selectedDate = LocalDate.parse(selected),
+                        today = LocalDate.parse(todayDateKey),
+                        todos = allTodos,
+                        palette = palette,
+                        onSelect = { selected = it.toString() }
+                    )
                 }
             }
         } else {
@@ -1165,11 +1143,7 @@ private fun LazyListScope.todoSectionItems(
         val sortedTodos = todos.sortedWith(compareBy<BriefingTodo> { expanded && it.id in lateIds }.thenBy { it.isDone })
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
         val groups = if (expanded) visibleTodos.groupBy {
-            (if (it.id in lateIds) "연체 · " else "") + (it.listName ?: when {
-                it.isDailyRoutine -> "매일"
-                it.isPriority -> "중요"
-                else -> "할 일"
-            })
+            (if (it.id in lateIds) "연체 · " else "") + it.categoryName
         } else mapOf("" to visibleTodos)
         groups.entries.forEachIndexed { index, (name, group) ->
             if (expanded) item(key = "category_$name") {

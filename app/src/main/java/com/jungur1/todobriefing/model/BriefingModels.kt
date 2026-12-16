@@ -7,12 +7,14 @@ data class Step(val label:String, val checked:Boolean=false)
 data class TaskDetails(
     val weekdays:Set<Int> = emptySet(), val monthDay:Int = 0, val skip:String = "",
     val steps:List<Step> = emptyList(), val status:String = "",
-    val elapsed:Long = 0, val started:Long = 0, val emoji:String = ""
+    val elapsed:Long = 0, val started:Long = 0, val emoji:String = "",
+    val completedDates: Set<String> = emptySet(),
+    val skippedDates: Set<String> = emptySet()
 ) {
     fun duration(now:Long) = elapsed + if(started > 0) (now-started).coerceAtLeast(0) else 0L
     fun matches(day:String):Boolean {
         val d = java.time.LocalDate.parse(day)
-        return day != skip && (weekdays.isEmpty() || d.dayOfWeek.value in weekdays) &&
+        return day != skip && day !in skippedDates && (weekdays.isEmpty() || d.dayOfWeek.value in weekdays) &&
             (monthDay == 0 || monthDay == d.dayOfMonth)
     }
 }

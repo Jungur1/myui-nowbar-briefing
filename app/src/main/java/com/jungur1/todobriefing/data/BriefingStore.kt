@@ -164,7 +164,11 @@ class BriefingStore(private val context: Context) {
                         }
                     }
                     prefs[Keys.ACTIVE_DATE] = newDate
-                    prefs[Keys.TODOS_JSON] = encodeTodos(rolledTodos + currentTodos.filter { it.isDone && !it.isDailyRoutine && it.date != null && it.date < today })
+                    // 날짜 필드가 없던 버전의 완료 항목도 날짜 목록과 같은 생성일 기준으로 보존한다.
+                    val pastDone = currentTodos.filter {
+                        it.isDone && !it.isDailyRoutine && (it.date ?: "") < today
+                    }.map { if (it.date == null) it.copy(date = BriefingEngine.formatTodayDateKey(it.createdAt)) else it }
+                    prefs[Keys.TODOS_JSON] = encodeTodos(rolledTodos + pastDone)
                     val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
                     if (snapshot.date.isNotBlank() && snapshot.date != today) {
                         prefs[Keys.SYNCED_SNAPSHOT_JSON] = ""
@@ -735,6 +739,8 @@ class BriefingStore(private val context: Context) {
                     put("week", JSONArray(weekdays.toList()))
                     put("month", monthDay)
                     put("skip",skip)
+                    if (completedDates.isNotEmpty()) put("completedDates", JSONArray(completedDates.toList()))
+                    if (skippedDates.isNotEmpty()) put("skippedDates", JSONArray(skippedDates.toList()))
                     put("status",status)
                     put("emoji",emoji)
                     put("elapsed",elapsed)
@@ -777,6 +783,8 @@ class BriefingStore(private val context: Context) {
                             isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
                             memo = obj.optString("memo").ifBlank { null },
                             details = TaskDetails(
+                                completedDates = decodeStringSet(obj.optString("completedDates")),
+                                skippedDates = decodeStringSet(obj.optString("skippedDates")),
                                 weekdays=obj.optJSONArray("week")?.let { a -> List(a.length()){ a.optInt(it) }.toSet() }.orEmpty(),
                                 monthDay=obj.optInt("month"), skip=obj.optString("skip"), status=obj.optString("status"),
                                 emoji=obj.optString("emoji"), elapsed=obj.optLong("elapsed"), started=obj.optLong("started"),

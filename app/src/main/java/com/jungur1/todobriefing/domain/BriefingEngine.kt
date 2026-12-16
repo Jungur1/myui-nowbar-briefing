@@ -727,8 +727,17 @@ object BriefingEngine {
         val carriedOver = todos.mapNotNull { todo ->
             when {
                 (todo.date ?: "") >= todayDate -> todo
-                todo.isDailyRoutine -> todo.copy(isDone = false, details = todo.details.copy(
-                    steps = todo.details.steps.map { it.copy(checked=false) }, status = "", skip = todo.details.skip.takeIf { it >= todayDate }.orEmpty()))
+                todo.isDailyRoutine -> with(todo.details) {
+                    // 오늘의 체크를 초기화하기 전에 달력에서 쓸 지난 회차를 보존한다.
+                    val completed = todo.isDone && todosForDay(listOf(todo), activeDate).isNotEmpty()
+                    todo.copy(isDone = false, details = copy(
+                        steps = steps.map { it.copy(checked = false) },
+                        status = "",
+                        completedDates = if (completed) completedDates + activeDate else completedDates,
+                        skippedDates = if (skip.isNotBlank() && skip < todayDate) skippedDates + skip else skippedDates,
+                        skip = skip.takeIf { it >= todayDate }.orEmpty()
+                    ))
+                }
                 !todo.isDone -> todo
                 else -> null
             }
