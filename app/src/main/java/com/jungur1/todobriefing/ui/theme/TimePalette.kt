@@ -111,6 +111,6 @@ object TimePalettes {
         }
         if (forceDark == null || forceDark == base.isDark) return base
         // 다크 강제: 밤 팔레트, 라이트 강제: 낮 팔레트로 전환
-        return if (forceDark) forSlot(TimeOfDaySlot.NIGHT) else forSlot(TimeOfDaySlot.AFTERNOON)
+        return (if (forceDark) forSlot(TimeOfDaySlot.NIGHT) else forSlot(TimeOfDaySlot.AFTERNOON)).copy(slot = slot)
     }
 }
