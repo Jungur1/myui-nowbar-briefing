@@ -1031,25 +1031,20 @@ private fun LazyListScope.todoSectionItems(
         items(visibleTodos, key = { it.id }) { todo ->
             // 오른쪽 스와이프(StartToEnd) = 완료 전환, 왼쪽 스와이프(EndToStart) = 삭제(되돌리기 스낵바).
             // 길게 누르면 편집 시트.
+            // 넓은 카드에서도 짧은 가로 동작을 인식하고, 복귀와 삭제 취소 후에도 다시 밀 수 있게 한다.
+            val thresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
             val dismissState = rememberSwipeToDismissBoxState(
-                confirmValueChange = { value ->
-                    when (value) {
-                        SwipeToDismissBoxValue.EndToStart -> {
-                            onDeleteTodo(todo.id)
-                            true
-                        }
-                        // 완료는 카드를 없애지 않는다. 일단 받아들이고 아래 LaunchedEffect에서
-                        // 한 번만 토글한 뒤 제자리로 되돌린다(콜백 중복 호출로 두 번 토글되는 것 방지).
-                        SwipeToDismissBoxValue.StartToEnd -> true
-                        SwipeToDismissBoxValue.Settled -> false
-                    }
-                },
-                positionalThreshold = { distance -> distance * 0.4f }
+                positionalThreshold = { distance -> minOf(distance * 0.4f, thresholdPx) }
             )
             LaunchedEffect(dismissState.currentValue) {
-                if (dismissState.currentValue == SwipeToDismissBoxValue.StartToEnd) {
-                    onToggleTodo(todo.id)
-                    dismissState.reset()
+                val direction = dismissState.currentValue
+                if (direction == SwipeToDismissBoxValue.Settled) return@LaunchedEffect
+                // 목록 재정렬이나 항목 제거 전에 상태를 초기화한다. 확인 콜백에는 부수 효과를 두지 않는다.
+                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+                when (direction) {
+                    SwipeToDismissBoxValue.StartToEnd -> onToggleTodo(todo.id)
+                    SwipeToDismissBoxValue.EndToStart -> onDeleteTodo(todo.id)
+                    SwipeToDismissBoxValue.Settled -> Unit
                 }
             }
             SwipeToDismissBox(
