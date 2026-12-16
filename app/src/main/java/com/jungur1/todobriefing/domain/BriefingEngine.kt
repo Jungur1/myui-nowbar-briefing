@@ -35,6 +35,11 @@ object BriefingEngine {
     /**
      * 진행률은 시간 기준이 아닌 할 일 완료율(%)로 자동 계산한다.
      */
+    fun todosForDay(items: List<BriefingTodo>, day: String) = items.filter {
+        val date = it.date ?: formatTodayDateKey(it.createdAt)
+        date == day || (it.isDailyRoutine && date < day)
+    }
+
     fun calculateTodoCompletionPercent(todos: List<BriefingTodo>): Int {
         if (todos.isEmpty()) return 0
         val completed = todos.count { it.isDone }
@@ -318,6 +323,7 @@ object BriefingEngine {
             if (isTombstoned(item.id, cleanTitle, tombstones)) continue
             val matchIndex = result.indexOfFirst { cur ->
                 (!item.id.isNullOrBlank() && cur.id == item.id) ||
+                    (cur.date == null || cur.date == formatTodayDateKey(nowMillis) || cur.isDailyRoutine) &&
                     cur.title.trim().equals(cleanTitle, ignoreCase = true)
             }
             if (matchIndex >= 0) {
@@ -336,7 +342,8 @@ object BriefingEngine {
                     isPriority = item.isPriority,
                     due = item.due,
                     isDailyRoutine = item.isDailyRoutine,
-                    createdAt = nowMillis + offset
+                    createdAt = nowMillis + offset,
+                    date = formatTodayDateKey(nowMillis)
                 )
                 offset++
             }
@@ -718,6 +725,7 @@ object BriefingEngine {
         }
         val carriedOver = todos.mapNotNull { todo ->
             when {
+                (todo.date ?: "") >= todayDate -> todo
                 todo.isDailyRoutine -> todo.copy(isDone = false)
                 !todo.isDone -> todo
                 else -> null

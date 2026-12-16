@@ -167,7 +167,7 @@ fun BriefingScreen(
     var addSheetInitialBulk by remember { mutableStateOf(false) }
     var addSheetInitialText by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
-    var todoExpanded by remember { mutableStateOf(false) }
+    var todoExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var editingTodo by remember { mutableStateOf<BriefingTodo?>(null) }
 
     LaunchedEffect(quickCaptureRequest?.id) {
@@ -244,12 +244,45 @@ fun BriefingScreen(
     }
 
     val openTodo = remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = todoExpanded) { todoExpanded = false }
+    val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val todoScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     LazyColumn(
+        state = if (todoExpanded) todoScroll else homeScroll,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. 상단 시간대별 인사 문구 및 Live 제어 헤더
+        if (todoExpanded) {
+            item(key = "today_calendar") {
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = { todoExpanded = false }) { Text("‹ 브리핑") }
+                        Text(todayDateKey.take(7).replace("-", "년 ") + "월", color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                        Text("$completedCount/${todos.size} · $completionPercent%", color = palette.accent)
+                    }
+                    val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
+                    val day = cal.get(java.util.Calendar.DAY_OF_MONTH)
+                    cal.set(java.util.Calendar.DAY_OF_MONTH, 1)
+                    val offset = cal.get(java.util.Calendar.DAY_OF_WEEK) - 1
+                    val end = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+                    for (week in -1 until (offset + end + 6) / 7) {
+                        Row(Modifier.fillMaxWidth()) {
+                            repeat(7) { col ->
+                                val n = week * 7 + col - offset + 1
+                                Box(Modifier.weight(1f).padding(2.dp), contentAlignment = Alignment.Center) {
+                                    Text(if (week < 0) "일월화수목금토"[col].toString() else if (n in 1..end) "$n" else "",
+                                        modifier = Modifier.background(if (n == day) palette.accentSoft else Color.Transparent, CircleShape).padding(6.dp),
+                                        color = if (n == day) palette.accent else palette.textPrimary,
+                                        fontWeight = if (n == day) FontWeight.Bold else FontWeight.Normal)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
         item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -603,7 +636,8 @@ fun BriefingScreen(
         }
 
         // 4. 사용자 커스터마이징 순서에 따른 홈 섹션 렌더링
-        orderedSections.forEach { section ->
+        }
+        (if (todoExpanded) listOf(HomeSection.TODOS) else orderedSections).forEach { section ->
             when (section) {
                 HomeSection.WEEKLY -> {
                     if (todos.isNotEmpty() || completionHistory.isNotEmpty()) {
@@ -1025,7 +1059,7 @@ private fun LazyListScope.todoSectionItems(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "오늘 할 일 체크",
+                text = if (expanded) "오늘 할 일" else "오늘 할 일 · ${BriefingEngine.calculateTodoCompletionPercent(todos)}%",
                 color = palette.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
@@ -1087,7 +1121,22 @@ private fun LazyListScope.todoSectionItems(
 
         val sortedTodos = todos.sortedBy { it.isDone }
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
-        items(visibleTodos, key = { it.id }) { todo ->
+        val groups = if (expanded) visibleTodos.groupBy {
+            it.listName ?: when {
+                it.isDailyRoutine -> "매일"
+                it.isPriority -> "중요"
+                else -> "할 일"
+            }
+        } else mapOf("" to visibleTodos)
+        groups.entries.forEachIndexed { index, (name, group) ->
+            if (expanded) item(key = "category_$name") {
+                val tint = listOf(palette.accent, palette.success, palette.danger)[index % 3]
+                Text("$name   ${group.count { it.isDone }}/${group.size}",
+                    color = tint, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(tint.copy(alpha = 0.12f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp))
+            }
+        items(group, key = { it.id }) { todo ->
             TodoSwipeRow(todo, palette, openTodo, onToggleTodo, onDeleteTodo) {
                 GlassCard(
                     palette = palette,
@@ -1217,14 +1266,15 @@ private fun LazyListScope.todoSectionItems(
                 }
             }
         }
-        if (todos.size > 5) {
+        }
+        if (!expanded) {
             item(key = "todo_more") {
                 FilledTonalButton(
                     onClick = onToggleExpanded,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(999.dp)
                 ) {
-                    Text(if (expanded) "접기" else "할 일 모두 보기")
+                    Text("모두보기")
                 }
             }
         }

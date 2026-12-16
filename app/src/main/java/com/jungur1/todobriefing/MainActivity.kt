@@ -714,7 +714,7 @@ class MainActivity : ComponentActivity() {
             briefingSyncUiState = briefingSyncUiState.copy(isTodoServerSyncing = false)
             BriefingScheduler.syncAndPost(applicationContext, forceIfDismissed = false, includeExternalSync = false)
             val message = when (outcome) {
-                is TodoServerOutcome.Success -> "투두 서버와 맞췄습니다. 오늘 목록 ${outcome.todos.size}건"
+                is TodoServerOutcome.Success -> "투두 서버와 맞췄습니다. 오늘 목록 ${BriefingEngine.todosForDay(outcome.todos, BriefingEngine.formatTodayDateKey()).size}건"
                 is TodoServerOutcome.Error -> outcome.message
                 null -> "투두 서버 연동이 꺼져 있습니다."
             }

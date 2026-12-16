@@ -348,7 +348,7 @@ object BriefingScheduler {
                         serverTodos = outcome.todos,
                         failedIds = outcome.failedIds,
                         sentPendingDone = push.doneOnly.toSet(),
-                        statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 오늘 목록 ${outcome.todos.size}건$failedNote)"
+                        statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 오늘 목록 ${BriefingEngine.todosForDay(outcome.todos, BriefingEngine.formatTodayDateKey()).size}건$failedNote)"
                     )
                 }
                 is TodoServerOutcome.Error -> store.recordTodoServerStatus(outcome.message, failed = true)

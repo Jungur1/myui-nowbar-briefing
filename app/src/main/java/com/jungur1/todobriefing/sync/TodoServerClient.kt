@@ -85,7 +85,8 @@ object TodoServerClient {
                         due = obj.optString("due").takeIf { !obj.isNull("due") }?.trim()?.ifEmpty { null },
                         isDailyRoutine = obj.optBoolean("routine", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        date = obj.optString("date").trim().ifEmpty { null }
+                        date = obj.optString("date").trim().ifEmpty { null },
+                        listName = obj.optString("list").takeUnless { obj.isNull("list") }?.trim()?.ifEmpty { null }
                     )
                 )
             }

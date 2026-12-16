@@ -130,8 +130,8 @@ class BriefingStore(private val context: Context) {
                         val updatedHistory = BriefingEngine.upsertCompletionRecord(
                             history = existingHistory,
                             date = activeDate,
-                            totalCount = currentTodos.size,
-                            completedCount = currentTodos.count { it.isDone }
+                            totalCount = BriefingEngine.todosForDay(currentTodos, activeDate).size,
+                            completedCount = BriefingEngine.todosForDay(currentTodos, activeDate).count { it.isDone }
                         )
                         prefs[Keys.COMPLETION_HISTORY_JSON] = encodeCompletionHistory(updatedHistory)
                     }
@@ -377,8 +377,8 @@ class BriefingStore(private val context: Context) {
         val updatedHistory = BriefingEngine.upsertCompletionRecord(
             history = existingHistory,
             date = today,
-            totalCount = todos.size,
-            completedCount = todos.count { it.isDone }
+            totalCount = BriefingEngine.todosForDay(todos, today).size,
+            completedCount = BriefingEngine.todosForDay(todos, today).count { it.isDone }
         )
         prefs[Keys.COMPLETION_HISTORY_JSON] = encodeCompletionHistory(updatedHistory)
     }
@@ -440,7 +440,7 @@ class BriefingStore(private val context: Context) {
             val tombstones = pruneTombstones(decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()), nowMillis)
             val mergedTodos = BriefingEngine.mergeTodos(
                 existing = currentTodos,
-                incoming = parsed.todos,
+                incoming = if (parsed.date == BriefingEngine.formatTodayDateKey(nowMillis)) parsed.todos else emptyList(),
                 nowMillis = nowMillis,
                 tombstones = tombstones.keys
             )
@@ -635,7 +635,7 @@ class BriefingStore(private val context: Context) {
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
         val completionHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
         return StoredBriefingState(
-            todos = todos,
+            todos = BriefingEngine.todosForDay(todos, BriefingEngine.formatTodayDateKey()),
             settings = settings,
             syncedSnapshot = snapshot,
             cachedWeather = cachedWeather,
@@ -705,6 +705,7 @@ class BriefingStore(private val context: Context) {
                     put("isDailyRoutine", true)
                 }
                 put("createdAt", todo.createdAt)
+                put("list", todo.listName)
                 if (!todo.date.isNullOrBlank()) {
                     put("date", todo.date)
                 }
@@ -733,7 +734,8 @@ class BriefingStore(private val context: Context) {
                             due = obj.optString("due").trim().ifEmpty { null },
                             isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            date = obj.optString("date").trim().ifEmpty { null }
+                            date = obj.optString("date").trim().ifEmpty { null },
+                            listName = obj.optString("list").trim().ifEmpty { null }
                         )
                     )
                 }

@@ -151,6 +151,19 @@ class BriefingEngineTest {
     }
 
     @Test
+    fun todayOnlyIncludesActiveRoutinesAndCountsAllToday() {
+        val today = "2026-12-16"
+        val task = BriefingTodo("1", "today", isDone = true, date = today)
+        val old = task.copy(id = "2", date = "2026-12-15", isDone = false)
+        val routine = old.copy(id = "3", isDailyRoutine = true)
+        val future = routine.copy(id = "4", date = "2026-12-17")
+        val visible = BriefingEngine.todosForDay(listOf(old, task, routine, future), today)
+        assertEquals(listOf(task, routine), visible)
+        assertEquals(50, BriefingEngine.calculateTodoCompletionPercent(visible))
+        assertEquals(0, BriefingEngine.calculateTodoCompletionPercent(emptyList()))
+    }
+
+    @Test
     fun rolloverIfNeeded_carriesIncompleteTodosToNewDate() {
         val todos = listOf(
             BriefingTodo("1", "어제 완료", isDone = true),
