@@ -2,6 +2,21 @@ package com.jungur1.todobriefing.model
 
 import kotlin.math.roundToInt
 
+data class Step(val label:String, val checked:Boolean=false)
+
+data class TaskDetails(
+    val weekdays:Set<Int> = emptySet(), val monthDay:Int = 0, val skip:String = "",
+    val steps:List<Step> = emptyList(), val status:String = "",
+    val elapsed:Long = 0, val started:Long = 0, val emoji:String = ""
+) {
+    fun duration(now:Long) = elapsed + if(started > 0) (now-started).coerceAtLeast(0) else 0L
+    fun matches(day:String):Boolean {
+        val d = java.time.LocalDate.parse(day)
+        return day != skip && (weekdays.isEmpty() || d.dayOfWeek.value in weekdays) &&
+            (monthDay == 0 || monthDay == d.dayOfMonth)
+    }
+}
+
 data class BriefingTodo(
     val id: String,
     val title: String,
@@ -13,7 +28,9 @@ data class BriefingTodo(
     /** 할 일을 하는 날(YYYY-MM-DD). 전용 투두 서버와 맞출 때 쓴다. 옛 데이터는 null. */
     val date: String? = null,
     val listName: String? = null,
-    val reminder: List<String> = emptyList()
+    val reminder: List<String> = emptyList(),
+    val memo:String? = null,
+    val details:TaskDetails = TaskDetails()
 )
 
 data class DailyCompletionRecord(

@@ -14,6 +14,8 @@ import com.jungur1.todobriefing.model.BriefingAuthMode
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncErrorKind
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
+import com.jungur1.todobriefing.model.TaskDetails
+import com.jungur1.todobriefing.model.Step
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
@@ -41,7 +43,8 @@ data class StoredBriefingState(
     val settings: BriefingSettings,
     val syncedSnapshot: SyncedBriefingSnapshot = SyncedBriefingSnapshot(),
     val cachedWeather: WeatherInfo? = null,
-    val completionHistory: List<DailyCompletionRecord> = emptyList()
+    val completionHistory: List<DailyCompletionRecord> = emptyList(),
+    val scheduled: List<BriefingTodo> = emptyList()
 )
 
 class BriefingStore(private val context: Context) {
@@ -314,14 +317,16 @@ class BriefingStore(private val context: Context) {
      * 제목·마감 편집. 연동 할 일의 제목을 바꾸면 옛 제목으로 다시 들어오는 항목이
      * 중복으로 생기지 않도록 옛 제목 키를 툼스톤에 남긴다.
      */
-    suspend fun editTodo(id: String, title: String, due: String?, nowMillis: Long = System.currentTimeMillis()) {
-        val cleanTitle = title.trim()
+    suspend fun editTodo(draft: BriefingTodo, nowMillis: Long = System.currentTimeMillis()) {
+        val id = draft.id
+        val cleanTitle = draft.title.trim()
         if (cleanTitle.isEmpty()) return
-        val cleanDue = due?.trim()?.ifEmpty { null }
+        val cleanDue = draft.due?.trim()?.ifEmpty { null }
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
             val target = list.firstOrNull { it.id == id } ?: return@edit
-            val updated = list.map { if (it.id == id) it.copy(title = cleanTitle, due = cleanDue) else it }
+            val updated = list.map { if (it.id == id) it.copy(title = cleanTitle, due = cleanDue, date=draft.date, memo=draft.memo,
+                isDailyRoutine=draft.isDailyRoutine, details=draft.details) else it }
             prefs[Keys.TODOS_JSON] = encodeTodos(updated)
             syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), updated)
             if (!target.title.trim().equals(cleanTitle, ignoreCase = true)) {
@@ -636,6 +641,8 @@ class BriefingStore(private val context: Context) {
         val completionHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
         return StoredBriefingState(
             todos = BriefingEngine.todosForDay(todos, BriefingEngine.formatTodayDateKey()),
+            scheduled = todos.filter { it.date == "backlog" || (it.date ?: "") > BriefingEngine.formatTodayDateKey() ||
+                (it.isDailyRoutine && !it.details.matches(BriefingEngine.formatTodayDateKey())) },
             settings = settings,
             syncedSnapshot = snapshot,
             cachedWeather = cachedWeather,
@@ -701,6 +708,17 @@ class BriefingStore(private val context: Context) {
                 if (!todo.due.isNullOrBlank()) {
                     put("due", todo.due)
                 }
+                todo.memo?.let { put("memo",it) }
+                with(todo.details) {
+                    put("week", JSONArray(weekdays.toList()))
+                    put("month", monthDay)
+                    put("skip",skip)
+                    put("status",status)
+                    put("emoji",emoji)
+                    put("elapsed",elapsed)
+                    put("started",started)
+                    put("steps",JSONArray(steps.map { JSONObject().put("label",it.label).put("checked",it.checked) }))
+                }
                 if (todo.isDailyRoutine) {
                     put("isDailyRoutine", true)
                 }
@@ -734,6 +752,15 @@ class BriefingStore(private val context: Context) {
                             isPriority = obj.optBoolean("isPriority", false),
                             due = obj.optString("due").trim().ifEmpty { null },
                             isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
+                            memo = obj.optString("memo").ifBlank { null },
+                            details = TaskDetails(
+                                weekdays=obj.optJSONArray("week")?.let { a -> List(a.length()){ a.optInt(it) }.toSet() }.orEmpty(),
+                                monthDay=obj.optInt("month"), skip=obj.optString("skip"), status=obj.optString("status"),
+                                emoji=obj.optString("emoji"), elapsed=obj.optLong("elapsed"), started=obj.optLong("started"),
+                                steps=obj.optJSONArray("steps")?.let { a -> List(a.length()){ i ->
+                                    val step=a.getJSONObject(i)
+                                    Step(step.getString("label"),step.optBoolean("checked"))
+                                } }.orEmpty()),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                             date = obj.optString("date").trim().ifEmpty { null },
                             reminder = obj.optJSONArray("reminder")?.let { times ->

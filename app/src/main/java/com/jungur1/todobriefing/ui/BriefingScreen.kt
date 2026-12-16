@@ -66,6 +66,8 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Button
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -133,7 +135,7 @@ data class QuickCaptureRequest(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BriefingScreen(
-    todos: List<BriefingTodo>,
+    todos: List<BriefingTodo>, scheduled: List<BriefingTodo>,
     events: List<CalendarEvent>,
     tomorrowEvents: List<CalendarEvent>,
     weather: WeatherInfo?,
@@ -156,7 +158,7 @@ fun BriefingScreen(
     onToggleTodo: (String) -> Unit,
     onTogglePriority: (String) -> Unit,
     onDeleteTodo: (String) -> Unit,
-    onEditTodo: (id: String, title: String, due: String?) -> Unit,
+    onEditTodo: (BriefingTodo) -> Unit,
     onAddTodo: (String, Boolean, String?, Boolean) -> Unit,
     onAddBulkTodos: (String) -> Unit,
     onCloseOutDay: (Set<String>) -> Unit = {},
@@ -652,6 +654,7 @@ fun BriefingScreen(
                     }
                 }
                 HomeSection.TODOS -> {
+                    item { Planner(scheduled,todos) { editingTodo=it } }
                     todoSectionItems(
                         openTodo = openTodo,
                         todos = todos,
@@ -765,8 +768,8 @@ fun BriefingScreen(
         EditTodoBottomSheet(
             todo = target,
             onDismiss = { editingTodo = null },
-            onSave = { title, due ->
-                onEditTodo(target.id, title, due)
+            onSave = { draft ->
+                onEditTodo(draft)
                 editingTodo = null
             }
         )
@@ -1168,7 +1171,7 @@ private fun LazyListScope.todoSectionItems(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = kw(todo.title),
+                                text = kw(summaryTitle(todo)),
                                 color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
                                 fontSize = if (compact) 14.sp else 15.sp,
                                 fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
@@ -1742,17 +1745,14 @@ private fun AddTodoBottomSheet(
 private fun EditTodoBottomSheet(
     todo: BriefingTodo,
     onDismiss: () -> Unit,
-    onSave: (title: String, due: String?) -> Unit
+    onSave: (BriefingTodo) -> Unit
 ) {
+    var draft by remember(todo.id) { mutableStateOf(todo) }
     var title by remember(todo.id) { mutableStateOf(todo.title) }
     var due by remember(todo.id) { mutableStateOf(todo.due.orEmpty()) }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
-        ) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
             Text(
                 text = "할 일 편집",
                 fontSize = 18.sp,
@@ -1780,9 +1780,10 @@ private fun EditTodoBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(16.dp))
+            TaskFields(draft) { draft=it }
             Button(
-                onClick = { onSave(title, due) },
-                enabled = title.isNotBlank(),
+                onClick = { onSave(draft.copy(title=title,due=due)) },
+                enabled = title.isNotBlank() && validPlan(draft),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("저장")

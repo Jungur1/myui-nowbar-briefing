@@ -48,11 +48,12 @@ object TodoServerClient {
                 JSONObject().apply {
                     put("id", todo.id)
                     put("title", todo.title)
+                    todo.memo?.let { put("memo", it) }
                     put("done", todo.isDone)
                     put("priority", todo.isPriority)
                     put("routine", todo.isDailyRoutine)
                     put("due", todo.due?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-                    todo.date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
+                    todo.date?.takeIf { it.isNotBlank() }?.let { put("date", if(it=="backlog") JSONObject.NULL else it) }
                     put("createdAt", todo.createdAt)
                 }
             )
@@ -62,6 +63,7 @@ object TodoServerClient {
         }
         return JSONObject().apply {
             put("today", today)
+            put("planner", true)
             put("includeReminders", true)
             put("upserts", upserts)
             put("deletes", JSONArray(push.deletes))
@@ -86,7 +88,8 @@ object TodoServerClient {
                         due = obj.optString("due").takeIf { !obj.isNull("due") }?.trim()?.ifEmpty { null },
                         isDailyRoutine = obj.optBoolean("routine", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        date = obj.optString("date").trim().ifEmpty { null },
+                        memo = obj.optString("memo").takeUnless { obj.isNull("memo") },
+                        date = if(obj.has("date") && obj.isNull("date")) "backlog" else obj.optString("date").trim().ifEmpty { null },
                         reminder = obj.optJSONArray("reminder")?.let { times ->
                             List(times.length()) { times.optString(it) }
                         }.orEmpty(),
@@ -143,7 +146,14 @@ object TodoServerClient {
                 val bytes = readLimited(conn)
                     ?: return@runCatching TodoServerOutcome.Error("투두 서버 응답이 너무 큽니다.", retryable = false)
                 val (todos, failed) = parseResponse(bytes.toString(Charsets.UTF_8))
-                TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size)
+                // Older workers ignore date and memo edits. Keep unacknowledged changes pending.
+                val received = todos.associateBy { it.id }
+                val pending = push.upserts.filter { sent ->
+                    val remote = received[sent.id]
+                    (sent.date != null && sent.date != remote?.date) ||
+                        (sent.memo != null && sent.memo.trim() != remote?.memo.orEmpty())
+                }.map { it.id }
+                TodoServerOutcome.Success(todos, failed + pending, push.upserts.size + push.deletes.size + push.doneOnly.size)
             } finally {
                 conn.disconnect()
             }

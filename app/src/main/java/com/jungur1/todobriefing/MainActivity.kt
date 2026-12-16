@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             AppScreen.BRIEFING -> BriefingScreen(
-                                todos = stored.todos,
+                                todos = stored.todos, scheduled = stored.scheduled,
                                 events = mergedEvents,
                                 tomorrowEvents = mergedTomorrowEvents,
                                 weather = effectiveWeather,
@@ -317,9 +317,9 @@ class MainActivity : ComponentActivity() {
                                         if (deleted != null) showDeleteUndoSnackbar(deleted)
                                     }
                                 },
-                                onEditTodo = { id, title, due ->
+                                onEditTodo = { draft ->
                                     lifecycleScope.launch {
-                                        store.editTodo(id, title, due)
+                                        store.editTodo(draft)
                                         syncNow(forceIfDismissed = false, includeExternalSync = false)
                                     }
                                 },
