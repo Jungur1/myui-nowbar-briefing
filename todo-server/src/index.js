@@ -175,6 +175,9 @@ export function authenticate(request, env) {
   for (const [token, name] of Object.entries(parseTokens(env))) {
     if (token.length >= 16 && safeEqual(presented, token)) actor = String(name);
   }
+  // 앱 토큰만 따로 교체할 수 있게 별도 비밀값 APP_TOKEN도 "앱"으로 인정한다.
+  const appToken = typeof env.APP_TOKEN === "string" ? env.APP_TOKEN.trim() : "";
+  if (appToken.length >= 16 && safeEqual(presented, appToken)) actor = "앱";
   return actor;
 }
 
