@@ -239,6 +239,18 @@ object BriefingEngine {
     }
 
     /**
+     * 오늘 일정 표시 순서: 남은 일정(진행 중 포함)을 빠른 순서대로 먼저, 종일 일정은 그 뒤,
+     * 이미 끝난 일정은 맨 아래에 그날 가장 이른 것부터 둔다.
+     */
+    fun orderEventsForDisplay(events: List<CalendarEvent>, nowMillis: Long): List<CalendarEvent> {
+        return events.sortedWith(
+            compareBy<CalendarEvent> { !it.isAllDay && it.endMillis <= nowMillis }
+                .thenBy { it.isAllDay }
+                .thenBy { it.startMillis }
+        )
+    }
+
+    /**
      * 기기 캘린더 일정과 뮤이 브리핑 동기화 일정을 중복 없이 병합한다.
      */
     fun mergeEvents(

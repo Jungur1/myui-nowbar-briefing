@@ -22,6 +22,24 @@ import org.junit.Test
 
 class BriefingEngineTest {
     @Test
+    fun orderEventsForDisplay_upcomingFirstThenPassedFromEarliest() {
+        val h = 60L * 60_000L
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 15, 0, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val morning = CalendarEvent(1L, "아침 수업", now - 6 * h, now - 5 * h)
+        val lunch = CalendarEvent(2L, "점심 약속", now - 3 * h, now - 2 * h)
+        val ongoing = CalendarEvent(3L, "실험실 미팅", now - h, now + h)
+        val evening = CalendarEvent(4L, "저녁 스터디", now + 3 * h, now + 4 * h)
+        val late = CalendarEvent(5L, "회의", now + 2 * h, now + 3 * h)
+        val allDay = CalendarEvent(6L, "기념일", now - 15 * h, now + 9 * h, isAllDay = true)
+        val ordered = BriefingEngine.orderEventsForDisplay(
+            listOf(allDay, morning, lunch, ongoing, late, evening), now
+        )
+        assertEquals(listOf(3L, 5L, 4L, 6L, 1L, 2L), ordered.map { it.id })
+    }
+
+    @Test
     fun focusLines_keepSpecificLineAndSkipCountsAndHeader() {
         val h = 60L * 60_000L
         val now = Calendar.getInstance().apply {

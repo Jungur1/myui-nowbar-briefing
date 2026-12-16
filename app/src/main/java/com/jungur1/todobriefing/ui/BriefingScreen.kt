@@ -1381,7 +1381,8 @@ private fun EventsSectionCard(
                 fontSize = 13.sp
             )
         } else {
-            val visibleEvents = events.take(3)
+            val orderedEvents = if (highlightStatus) BriefingEngine.orderEventsForDisplay(events, nowMillis) else events
+            val visibleEvents = orderedEvents.take(3)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 visibleEvents.forEach { event ->
                     val isPassed = highlightStatus && !event.isAllDay && event.endMillis <= nowMillis
