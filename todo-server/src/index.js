@@ -42,6 +42,7 @@ function isValidDate(s) {
 }
 
 function cleanDate(v, field) {
+  if (v === null) return ""; // D1 date is NOT NULL
   if (v === undefined) return undefined;
   if (typeof v !== "string" || !isValidDate(v.trim())) throw new HttpError(400, `${field}는 YYYY-MM-DD 형식이어야 해요.`);
   return v.trim();
@@ -119,7 +120,7 @@ function rowToTodo(row, viewDate) {
     title: row.title,
     done,
     priority: row.priority === 1,
-    date: row.date,
+    date: row.date || null,
     reminder: row.reminder ? JSON.parse(row.reminder) : null,
     due: row.due ?? null,
     routine,
@@ -130,7 +131,7 @@ function rowToTodo(row, viewDate) {
     updatedAt: row.updated_at,
     updatedBy: row.updated_by ?? null,
   };
-  if (viewDate && !routine && !todo.done && row.date < viewDate) todo.overdue = true;
+  if (viewDate && !routine && !todo.done && row.date && row.date < viewDate) todo.overdue = true;
   return todo;
 }
 
@@ -205,7 +206,11 @@ export class TodoRepo {
     const binds = [];
     let viewDate = null;
     switch (scope) {
+      case "backlog":
+        where.push("date = ''");
+        break;
       case "day":
+        where.push("date <> ''");
         viewDate = day;
         // 그날 할 일 + 그 전 날짜의 미완료(지난 기한 이월) + 매일 반복
         where.push("(date = ? OR (date < ? AND done = 0) OR (routine = 1 AND date <= ?))");
@@ -228,7 +233,7 @@ export class TodoRepo {
       case "all":
         break;
       default:
-        throw new HttpError(400, "scope는 day·open·upcoming·range·all 중 하나예요.");
+        throw new HttpError(400, "scope는 backlog·day·open·upcoming·range·all 중 하나예요.");
     }
     if (list) {
       where.push("list = ?");
@@ -342,7 +347,7 @@ export class TodoRepo {
    * 앱 동기화: 앱에서 바뀐 항목(upserts)과 지운 항목(deletes)을 반영하고,
    * 앱이 오늘 보여 줄 목록(오늘 날짜 + 지난 미완료 + 오늘 완료 + 반복)을 돌려준다.
    */
-  async syncFromApp({ today, calendar = false, includeReminders = false, upserts = [], deletes = [] }, actor) {
+  async syncFromApp({ today, calendar = false, planner = false, includeReminders = false, upserts = [], deletes = [] }, actor) {
     const day = today && isValidDate(today) ? today : this.today();
     if (!Array.isArray(upserts) || !Array.isArray(deletes)) throw new HttpError(400, "upserts·deletes는 배열이어야 해요.");
     if (upserts.length + deletes.length > MAX_SYNC_ITEMS) throw new HttpError(413, "한 번에 보낼 수 있는 항목 수를 넘었어요.");
@@ -355,9 +360,10 @@ export class TodoRepo {
         const id = cleanId(item?.id);
         const exists = await this.db.prepare("SELECT id FROM todos WHERE id = ? AND deleted = 0").bind(id).first();
         const fields = {
-          date: calendar === true ? item.date : undefined,
+          date: calendar === true || planner ? item.date : undefined,
           list: calendar === true ? item.list : undefined,
           title: item.title,
+          memo: item.memo,
           priority: item.priority,
           routine: item.routine,
           reminder: item.reminder,
@@ -368,7 +374,7 @@ export class TodoRepo {
         if (exists) {
           await this.update(id, fields, actor);
         } else {
-          await this.add({ ...fields, id, date: item.date ?? day, createdAt: item.createdAt }, actor);
+          await this.add({ ...fields, id, date: (calendar || planner) && item.date === null ? null : item.date ?? day, createdAt: item.createdAt }, actor);
         }
         if (calendar === true && item.list?.trim() && Number.isInteger(item.listColor) && item.listColor >= 0 && item.listColor < 8) {
           await this.db.prepare("INSERT OR REPLACE INTO list_colors(name,color) VALUES (?,?)").bind(item.list.trim(), item.listColor).run();
@@ -400,10 +406,10 @@ export class TodoRepo {
     const { results } = await this.db
       .prepare(
         `SELECT * FROM todos WHERE deleted = 0 AND (
-           (? = 1 AND reminder IS NOT NULL AND done = 0) OR (date <= ? AND done = 0) OR date = ? OR completed_on = ? OR (routine = 1 AND date <= ?)
+           (? = 1 AND (date = '' OR date > ?)) OR (date <> '' AND ((? = 1 AND reminder IS NOT NULL AND done = 0) OR (date <= ? AND done = 0) OR date = ? OR completed_on = ? OR (routine = 1 AND date <= ?)))
          ) ORDER BY created_at ASC LIMIT 500`,
       )
-      .bind(includeReminders === true ? 1 : 0, day, day, day, day)
+      .bind(planner === true ? 1 : 0, day, includeReminders === true ? 1 : 0, day, day, day, day)
       .all();
     return { today: day, serverTime: Date.now(), applied, todos: results.map((r) => rowToTodo(r, day)) };
   }
@@ -420,7 +426,7 @@ const TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        scope: { type: "string", enum: ["day", "open", "upcoming", "range", "all"], default: "day" },
+        scope: { type: "string", enum: ["backlog", "day", "open", "upcoming", "range", "all"], default: "day" },
         date: { type: "string", description: "scope=day일 때 날짜 YYYY-MM-DD (기본 오늘)" },
         from: { type: "string", description: "scope=range 시작 YYYY-MM-DD" },
         to: { type: "string", description: "scope=range 끝 YYYY-MM-DD" },
@@ -439,7 +445,7 @@ const TOOLS = [
       type: "object",
       properties: {
         title: { type: "string", description: "할 일 제목 (200자 이하)" },
-        date: { type: "string", description: "하는 날 YYYY-MM-DD (기본 오늘)" },
+        date: { type: ["string","null"], description: "null은 백로그. 하는 날 YYYY-MM-DD (기본 오늘)" },
         reminder: { type: ["array", "string", "null"], items: { type: "string" }, description: "서울 YYYY-MM-DD HH:MM 한 개 또는 배열, null 해제" },
         due: { type: "string", description: "마감 YYYY-MM-DD 또는 YYYY-MM-DD HH:MM" },
         priority: { type: "boolean", description: "중요(별표)" },
@@ -459,7 +465,7 @@ const TOOLS = [
       properties: {
         id: { type: "string" },
         title: { type: "string" },
-        date: { type: "string" },
+        date: { type: ["string","null"] },
         reminder: { type: ["array", "string", "null"], items: { type: "string" }, description: "서울 YYYY-MM-DD HH:MM 한 개 또는 배열, null 해제" },
         due: { type: ["string", "null"] },
         priority: { type: "boolean" },

@@ -48,13 +48,14 @@ object TodoServerClient {
                 JSONObject().apply {
                     put("id", todo.id)
                     put("title", todo.title)
+                    todo.memo?.let { put("memo", it) }
                     put("done", todo.isDone)
                     put("priority", todo.isPriority)
                     put("list", todo.listName ?: JSONObject.NULL)
                     put("listColor", todo.listColor)
                     put("routine", todo.isDailyRoutine)
                     put("due", todo.due?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
-                    todo.date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
+                    todo.date?.takeIf { it.isNotBlank() }?.let { put("date", if(it=="backlog") JSONObject.NULL else it) }
                     put("createdAt", todo.createdAt)
                 }
             )
@@ -64,6 +65,7 @@ object TodoServerClient {
         }
         return JSONObject().apply {
             put("today", today)
+            put("planner", true)
             put("includeReminders", true)
             put("calendar", true)
             put("upserts", upserts)
@@ -89,7 +91,8 @@ object TodoServerClient {
                         due = obj.optString("due").takeIf { !obj.isNull("due") }?.trim()?.ifEmpty { null },
                         isDailyRoutine = obj.optBoolean("routine", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                        date = obj.optString("date").trim().ifEmpty { null },
+                        memo = obj.optString("memo").takeUnless { obj.isNull("memo") },
+                        date = if(obj.has("date") && obj.isNull("date")) "backlog" else obj.optString("date").trim().ifEmpty { null },
                         reminder = obj.optJSONArray("reminder")?.let { times ->
                             List(times.length()) { times.optString(it) }
                         }.orEmpty(),
@@ -156,7 +159,7 @@ object TodoServerClient {
                     val pending = push.upserts.filter { local ->
                         val remote = received[local.id]
                         remote == null || (local.date != null && local.date != remote.date) ||
-                            local.listName != remote.listName || local.listColor != null
+                            (local.memo != null && local.memo.trim() != remote.memo.orEmpty()) || local.listName != remote.listName || local.listColor != null
                     }
                     TodoServerOutcome.Success(todos, failed + pending.map { it.id }, push.upserts.size - pending.size, false)
                 }

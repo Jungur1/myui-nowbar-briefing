@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             AppScreen.BRIEFING -> BriefingScreen(
-                                todos = stored.todos, allTodos = stored.allTodos,
+                                todos = stored.todos, scheduled = stored.scheduled, allTodos = stored.allTodos,
                                 onMoveList = { ids, name, color -> lifecycleScope.launch {
                                     store.moveList(ids, name, color)
                                     syncNow(forceIfDismissed = false)
@@ -321,9 +321,9 @@ class MainActivity : ComponentActivity() {
                                         if (deleted != null) showDeleteUndoSnackbar(deleted)
                                     }
                                 },
-                                onEditTodo = { id, title, due, day, name, color ->
+                                onEditTodo = { draft ->
                                     lifecycleScope.launch {
-                                        store.editTodo(id, title, due, day, name, color)
+                                        store.editTodo(draft)
                                         syncNow(forceIfDismissed = false, includeExternalSync = false)
                                     }
                                 },

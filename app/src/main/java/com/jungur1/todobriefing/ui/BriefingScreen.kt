@@ -139,7 +139,7 @@ data class QuickCaptureRequest(
 fun BriefingScreen(
     allTodos: List<BriefingTodo>,
     onMoveList: (Set<String>, String?, Int?) -> Unit,
-    todos: List<BriefingTodo>,
+    scheduled: List<BriefingTodo>, todos: List<BriefingTodo>,
     events: List<CalendarEvent>,
     tomorrowEvents: List<CalendarEvent>,
     weather: WeatherInfo?,
@@ -162,7 +162,7 @@ fun BriefingScreen(
     onToggleTodo: (String) -> Unit,
     onTogglePriority: (String) -> Unit,
     onDeleteTodo: (String) -> Unit,
-    onEditTodo: (id: String, title: String, due: String?, day: String, name: String?, color: Int?) -> Unit,
+    onEditTodo: (BriefingTodo) -> Unit,
     onAddTodo: (String, Boolean, String?, Boolean, String, String?, Int?) -> Unit,
     onAddBulkTodos: (String, String, String?, Int?) -> Unit,
     onCloseOutDay: (Set<String>) -> Unit = {},
@@ -193,7 +193,10 @@ fun BriefingScreen(
     }
     var selected by remember(todayDateKey, todoExpanded) { mutableStateOf(todayDateKey) }
     var marked by remember(selected, todoExpanded) { mutableStateOf(setOf<String>()) }
-    val dayItems = BriefingEngine.todosForDay(allTodos, selected)
+    val context = LocalContext.current
+    val dayItems = BriefingEngine.todosForDay(allTodos, selected).map {
+        if (selected != todayDateKey && it.isDailyRoutine) it.copy(isDone = false) else it
+    }
     val late = allTodos.filter { !it.isDone && !it.isDailyRoutine &&
         (it.date ?: BriefingEngine.formatTodayDateKey(it.createdAt)) < minOf(selected, todayDateKey) }
     val dateLabel = remember(nowMillis) {
@@ -294,7 +297,7 @@ fun BriefingScreen(
                                         color = if (n == day) palette.accent else palette.textPrimary,
                                         fontWeight = if (n == day) FontWeight.Bold else FontWeight.Normal)
                                     if (week >= 0 && n in 1..end) Row(Modifier.align(Alignment.BottomCenter)) {
-                                        BriefingEngine.todosForDay(allTodos, key).distinctBy { it.listName }.take(5).forEach {
+                                        remember(allTodos, key) { BriefingEngine.todosForDay(allTodos, key).distinctBy { it.listName }.take(5) }.forEach {
                                             Box(Modifier.size(6.dp).background(it.tint(), CircleShape))
                                         }
                                     }
@@ -674,6 +677,7 @@ fun BriefingScreen(
                     }
                 }
                 HomeSection.TODOS -> {
+                    if (todoExpanded) item { Planner(scheduled,todos) { editingTodo=it } }
                     todoSectionItems(
                         openTodo = openTodo,
                         selected = selected, lateIds = late.map { it.id }.toSet(),
@@ -697,7 +701,9 @@ fun BriefingScreen(
                         },
                         onToggleTodo = { id ->
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleTodo(id)
+                            if (selected != todayDateKey && dayItems.any { it.id == id && it.isDailyRoutine }) {
+                                android.widget.Toast.makeText(context, "반복 할 일은 오늘만 체크할 수 있어요", android.widget.Toast.LENGTH_SHORT).show()
+                            } else onToggleTodo(id)
                         },
                         onTogglePriority = onTogglePriority,
                         onDeleteTodo = { id ->
@@ -793,8 +799,8 @@ fun BriefingScreen(
         EditTodoBottomSheet(
             todo = target, all = allTodos,
             onDismiss = { editingTodo = null },
-            onSave = { title, due, day, name, color ->
-                onEditTodo(target.id, title, due, day, name, color)
+            onSave = { draft ->
+                onEditTodo(draft)
                 editingTodo = null
             }
         )
@@ -1208,7 +1214,7 @@ private fun LazyListScope.todoSectionItems(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = kw(todo.title),
+                                text = kw(summaryTitle(todo)),
                                 color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
                                 fontSize = if (compact) 14.sp else 15.sp,
                                 fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
@@ -1784,10 +1790,10 @@ private fun AddTodoBottomSheet(all: List<BriefingTodo>, day: String,
 private fun EditTodoBottomSheet(all: List<BriefingTodo>,
     todo: BriefingTodo,
     onDismiss: () -> Unit,
-    onSave: (title: String, due: String?, day: String, name: String?, color: Int?) -> Unit
+    onSave: (BriefingTodo) -> Unit
 ) {
+    var draft by remember(todo.id) { mutableStateOf(todo) }
     val choice = remember(todo.id) { ListChoice(todo.listName.orEmpty(), todo.listColor) }
-    var day by remember(todo.id) { mutableStateOf(todo.date ?: BriefingEngine.formatTodayDateKey(todo.createdAt)) }
     var title by remember(todo.id) { mutableStateOf(todo.title) }
     var due by remember(todo.id) { mutableStateOf(todo.due.orEmpty()) }
 
@@ -1797,9 +1803,10 @@ private fun EditTodoBottomSheet(all: List<BriefingTodo>,
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
+            val day = runCatching { LocalDate.parse(draft.date).toString() }.getOrDefault(LocalDate.now().toString())
             Row {
-                DayButton(day) { day = it }
-                TextButton(onClick = { day = maxOf(LocalDate.now(), LocalDate.parse(day)).plusDays(1).toString() }) { Text("하루 미루기") }
+                DayButton(day) { draft = draft.copy(date = it) }
+                TextButton(onClick = { draft = draft.copy(date = maxOf(LocalDate.now(), LocalDate.parse(day)).plusDays(1).toString()) }) { Text("하루 미루기") }
             }
             ListPicker(all, choice)
             Text(
@@ -1829,9 +1836,10 @@ private fun EditTodoBottomSheet(all: List<BriefingTodo>,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(16.dp))
+            TaskFields(draft) { draft=it }
             Button(
-                onClick = { onSave(title, due, day, choice.name, choice.color) },
-                enabled = title.isNotBlank(),
+                onClick = { onSave(draft.copy(title=title,due=due, listName=choice.name, listColor=choice.color)) },
+                enabled = title.isNotBlank() && validPlan(draft),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("저장")
@@ -1964,7 +1972,7 @@ private fun TodoSwipeRow(
 private val listTints = listOf(0xFF5189EB, 0xFF219D88, 0xFFDB6774, 0xFF9673E2,
     0xFFE58A39, 0xFFD360A0, 0xFF749B40, 0xFF778897).map { Color(it) }
 
-private fun BriefingTodo.tint() = listTints[listColor ?: (listName.orEmpty().hashCode() and 7)]
+internal fun BriefingTodo.tint() = listTints[listColor ?: (listName.orEmpty().hashCode() and 7)]
 
 private class ListChoice(initial: String = "", tint: Int? = null) {
     var text by mutableStateOf(initial)

@@ -37,7 +37,8 @@ object BriefingEngine {
      */
     fun todosForDay(items: List<BriefingTodo>, day: String) = items.filter {
         val date = it.date ?: formatTodayDateKey(it.createdAt)
-        date == day || (it.isDailyRoutine && date < day)
+        if (date == "backlog") false else if (it.isDailyRoutine)
+            date <= day && it.details.matches(day) else date == day
     }
 
     fun calculateTodoCompletionPercent(todos: List<BriefingTodo>): Int {
@@ -726,7 +727,8 @@ object BriefingEngine {
         val carriedOver = todos.mapNotNull { todo ->
             when {
                 (todo.date ?: "") >= todayDate -> todo
-                todo.isDailyRoutine -> todo.copy(isDone = false)
+                todo.isDailyRoutine -> todo.copy(isDone = false, details = todo.details.copy(
+                    steps = todo.details.steps.map { it.copy(checked=false) }, status = "", skip = todo.details.skip.takeIf { it >= todayDate }.orEmpty()))
                 !todo.isDone -> todo
                 else -> null
             }
