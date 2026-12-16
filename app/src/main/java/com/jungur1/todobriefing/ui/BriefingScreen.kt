@@ -1039,7 +1039,11 @@ private fun LazyListScope.todoSectionItems(
             SwipeToDismissBox(
                 state = dismissState,
                 backgroundContent = {
-                    val alignRight = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                    // GlassCard가 반투명이라 배경을 늘 그리면 평소에도 분홍 배경·휴지통이 비쳐 보인다.
+                    // 카드가 실제로 밀렸을 때(dismissDirection != Settled)만 그린다.
+                    val direction = dismissState.dismissDirection
+                    if (direction == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
+                    val alignRight = direction == SwipeToDismissBoxValue.EndToStart
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
