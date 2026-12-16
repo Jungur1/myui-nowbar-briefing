@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -1024,43 +1025,65 @@ private fun LazyListScope.todoSectionItems(
         val sortedTodos = todos.sortedBy { it.isDone }
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
         items(visibleTodos, key = { it.id }) { todo ->
-            // 스와이프(좌·우 어느 쪽이든)로 삭제, 길게 누르면 편집 시트.
+            // 오른쪽 스와이프(StartToEnd) = 완료 전환, 왼쪽 스와이프(EndToStart) = 삭제(되돌리기 스낵바).
+            // 길게 누르면 편집 시트.
             val dismissState = rememberSwipeToDismissBoxState(
                 confirmValueChange = { value ->
-                    if (value != SwipeToDismissBoxValue.Settled) {
-                        onDeleteTodo(todo.id)
-                        true
-                    } else {
-                        false
+                    when (value) {
+                        SwipeToDismissBoxValue.EndToStart -> {
+                            onDeleteTodo(todo.id)
+                            true
+                        }
+                        // 완료는 카드를 없애지 않는다. 일단 받아들이고 아래 LaunchedEffect에서
+                        // 한 번만 토글한 뒤 제자리로 되돌린다(콜백 중복 호출로 두 번 토글되는 것 방지).
+                        SwipeToDismissBoxValue.StartToEnd -> true
+                        SwipeToDismissBoxValue.Settled -> false
                     }
                 },
                 positionalThreshold = { distance -> distance * 0.4f }
             )
+            LaunchedEffect(dismissState.currentValue) {
+                if (dismissState.currentValue == SwipeToDismissBoxValue.StartToEnd) {
+                    onToggleTodo(todo.id)
+                    dismissState.reset()
+                }
+            }
             SwipeToDismissBox(
                 state = dismissState,
                 backgroundContent = {
-                    // GlassCard가 반투명이라 배경을 늘 그리면 평소에도 분홍 배경·휴지통이 비쳐 보인다.
+                    // GlassCard가 반투명이라 배경을 늘 그리면 평소에도 배경·아이콘이 비쳐 보인다.
                     // 카드가 실제로 밀렸을 때(dismissDirection != Settled)만 그린다.
                     val direction = dismissState.dismissDirection
                     if (direction == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
-                    val alignRight = direction == SwipeToDismissBoxValue.EndToStart
+                    val isDelete = direction == SwipeToDismissBoxValue.EndToStart
+                    val bgColor = if (isDelete) palette.danger else palette.success
+                    val icon = when {
+                        isDelete -> Icons.Rounded.DeleteOutline
+                        todo.isDone -> Icons.Rounded.RadioButtonUnchecked
+                        else -> Icons.Rounded.Check
+                    }
+                    val label = when {
+                        isDelete -> "삭제"
+                        todo.isDone -> "완료 취소"
+                        else -> "완료"
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(if (compact) 16.dp else 20.dp))
-                            .background(palette.danger.copy(alpha = 0.85f))
+                            .background(bgColor.copy(alpha = 0.85f))
                             .padding(horizontal = 20.dp),
-                        contentAlignment = if (alignRight) Alignment.CenterEnd else Alignment.CenterStart
+                        contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = icon,
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("삭제", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
