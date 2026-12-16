@@ -732,6 +732,12 @@ fun SettingsScreen(
                         fontSize = 12.sp
                     )
                 }
+                if (settings.todoServerEnabled) {
+                    androidx.compose.runtime.key(settings.todoServerUrl, briefingSyncState.todoServerTokenPreview) {
+                        TodoBackupControls(settings.todoServerUrl, briefingSyncState.todoServerTokenPreview,
+                            briefingSyncState.isTodoServerSyncing, palette.textPrimary, onSyncTodoServerNow)
+                    }
+                }
             }
         }
 
