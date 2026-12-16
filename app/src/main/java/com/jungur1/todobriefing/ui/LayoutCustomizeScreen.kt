@@ -178,7 +178,7 @@ fun LayoutCustomizeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     orderedSections.forEachIndexed { index, section ->
                         val isEnabled = when (section) {
-                            HomeSection.TODOS -> true
+                            HomeSection.TODOS, HomeSection.WEEKLY -> true
                             HomeSection.WEATHER -> settings.showWeather
                             HomeSection.TODAY_EVENTS -> settings.showTodayEvents
                             HomeSection.TOMORROW_EVENTS -> settings.showTomorrowEvents

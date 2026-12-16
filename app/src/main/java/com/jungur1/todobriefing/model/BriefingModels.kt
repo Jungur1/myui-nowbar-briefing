@@ -72,11 +72,13 @@ enum class HomeSection(val label: String, val description: String) {
     TODOS("오늘 할 일", "할 일 체크리스트와 완료 진행"),
     WEATHER("오늘 날씨", "현재 기온과 최저·최고 기온"),
     TODAY_EVENTS("오늘 일정", "캘린더와 연동된 오늘 일정"),
-    TOMORROW_EVENTS("내일 일정", "다음날 예정된 일정 미리보기");
+    TOMORROW_EVENTS("내일 일정", "다음날 예정된 일정 미리보기"),
+    WEEKLY("주간 기록", "최근 7일 완료 기록과 연속 일수");
 
     companion object {
         val defaultOrder: List<HomeSection> = listOf(
             TODOS,
+            WEEKLY,
             WEATHER,
             TODAY_EVENTS,
             TOMORROW_EVENTS
@@ -84,6 +86,7 @@ enum class HomeSection(val label: String, val description: String) {
 
         fun normalizeOrder(raw: List<HomeSection>): List<HomeSection> {
             val distinct = raw.distinct().toMutableList()
+            if (distinct.isNotEmpty() && WEEKLY !in distinct) distinct.add(1, WEEKLY)
             for (section in defaultOrder) {
                 if (section !in distinct) {
                     distinct += section

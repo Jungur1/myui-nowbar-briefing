@@ -8,6 +8,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -431,7 +436,7 @@ fun BriefingScreen(
                             Text(
                                 text = "$completionPercent%",
                                 color = palette.textPrimary,
-                                fontSize = 34.sp,
+                                fontSize = 26.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -487,10 +492,10 @@ fun BriefingScreen(
                         else -> "남은 할 일 ${remainingCount}건"
                     }
                     Text(
-                        text = kw("$statusSummary · $lastSyncLabel"),
+                        text = kw(statusSummary) + "\n" + kw(lastSyncLabel),
                         color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         modifier = Modifier.weight(1f)
                     )
                     if (settings.morningAlarmEnabled) {
@@ -511,7 +516,8 @@ fun BriefingScreen(
                                     settings.morningAlarmMinute
                                 ),
                                 color = palette.accent,
-                                fontSize = 11.sp,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -533,21 +539,21 @@ fun BriefingScreen(
             }
         }
 
-        // 3-2. 주간 완료 기록 (7일 막대 + 연속일수)
-        if (todos.isNotEmpty() || completionHistory.isNotEmpty()) {
-            item(key = "weekly_completion_card") {
-                WeeklyCompletionCard(
-                    streakDays = streakDays,
-                    weeklyBars = weeklyBars,
-                    palette = palette,
-                    reduceTransparency = reduceTransparency
-                )
-            }
-        }
-
         // 4. 사용자 커스터마이징 순서에 따른 홈 섹션 렌더링
         orderedSections.forEach { section ->
             when (section) {
+                HomeSection.WEEKLY -> {
+                    if (todos.isNotEmpty() || completionHistory.isNotEmpty()) {
+                        item(key = "weekly_completion_card") {
+                            WeeklyCompletionCard(
+                                streakDays = streakDays,
+                                weeklyBars = weeklyBars,
+                                palette = palette,
+                                reduceTransparency = reduceTransparency
+                            )
+                        }
+                    }
+                }
                 HomeSection.TODOS -> {
                     todoSectionItems(
                         todos = todos,
@@ -691,6 +697,16 @@ fun BriefingScreen(
     }
 }
 
+internal fun choiceTextColor(background: Color): Color {
+    val luminance = background.luminance()
+    val ink = Color(0xFF1C1917)
+    return when {
+        (luminance + 0.05f) / (ink.luminance() + 0.05f) >= 4.5f -> ink
+        1.05f / (luminance + 0.05f) >= 4.5f -> Color.White
+        else -> Color.Black
+    }
+}
+
 @Composable
 private fun DayCloseSummaryCard(
     todos: List<BriefingTodo>,
@@ -702,46 +718,44 @@ private fun DayCloseSummaryCard(
     val incompleteTodos = remember(todos) { todos.filter { !it.isDone } }
     // true = 버리기, false = 내일로 (기본값: 내일로)
     val discardChoices = remember(incompleteTodos) { mutableStateMapOf<String, Boolean>() }
+    var expanded by remember { mutableStateOf(false) }
 
     GlassCard(
         palette = palette,
         reduceTransparency = reduceTransparency
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Icon(
+                imageVector = Icons.Rounded.NightsStay,
+                contentDescription = null,
+                tint = palette.accent,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = "하루 마감",
+                color = palette.textPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "미완료 ${incompleteTodos.size}개 · 완료 ${completedCount}개",
+            color = palette.textSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp
+        )
+        if (incompleteTodos.isNotEmpty()) {
+            FilledTonalButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.NightsStay,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = "하루 마감",
-                    color = palette.textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(if (expanded) "접기" else "정리하기")
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.accentSoft)
-                    .padding(horizontal = 9.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "오늘 ${todos.size}개 중 ${completedCount}개 완료",
-                    color = palette.accent,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            if (!expanded) return@GlassCard
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -763,49 +777,39 @@ private fun DayCloseSummaryCard(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 incompleteTodos.forEach { todo ->
                     val isDiscard = discardChoices[todo.id] == true
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             text = kw(todo.title),
                             color = if (isDiscard) palette.textSecondary else palette.textPrimary,
                             fontSize = 14.sp,
-                            textDecoration = if (isDiscard) TextDecoration.LineThrough else TextDecoration.None,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
+                            textDecoration = if (isDiscard) TextDecoration.LineThrough else TextDecoration.None
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (!isDiscard) palette.accent else palette.accentSoft)
-                                    .clickable { discardChoices[todo.id] = false }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = "내일로",
-                                    color = if (!isDiscard) Color.White else palette.textSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isDiscard) palette.danger else palette.accentSoft)
-                                    .clickable { discardChoices[todo.id] = true }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = "버리기",
-                                    color = if (isDiscard) Color.White else palette.textSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (discard in listOf(false, true)) {
+                                val chosen = discard == isDiscard
+                                val fill = if (discard) palette.danger else palette.accent
+                                val label = if (discard) "버리기" else "내일로"
+                                Box(
+                                    modifier = Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (chosen) fill else palette.accentSoft)
+                                        .selectable(selected = chosen, role = Role.RadioButton) {
+                                            discardChoices[todo.id] = discard
+                                        }
+                                        .heightIn(min = 48.dp)
+                                        .padding(4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (chosen) "✓ $label" else label,
+                                        color = if (chosen) choiceTextColor(fill) else palette.textPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
@@ -1187,14 +1191,29 @@ private fun LazyListScope.todoSectionItems(
                         }
                         IconButton(
                             onClick = { onTogglePriority(todo.id) },
-                            modifier = Modifier.size(if (compact) 30.dp else 34.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = if (todo.isPriority) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                                contentDescription = "우선 지정",
+                                contentDescription = if (todo.isPriority) "우선 해제" else "우선 지정",
                                 tint = if (todo.isPriority) palette.warning else palette.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                        var menuOpen by remember(todo.id) { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = "할 일 메뉴", tint = palette.textSecondary)
+                            }
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("제목·마감 편집") },
+                                    onClick = {
+                                        menuOpen = false
+                                        onLongPressTodo(todo)
+                                    }
+                                )
+                            }
                         }
                     }
                 }

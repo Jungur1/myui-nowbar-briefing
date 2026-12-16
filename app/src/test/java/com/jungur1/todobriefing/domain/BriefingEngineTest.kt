@@ -10,6 +10,8 @@ import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.TimeOfDaySlot
 import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.ui.theme.TimePalettes
+import androidx.compose.ui.graphics.luminance
+import com.jungur1.todobriefing.ui.choiceTextColor
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -258,6 +260,7 @@ class BriefingEngineTest {
         assertEquals(
             listOf(
                 HomeSection.TOMORROW_EVENTS,
+                HomeSection.WEEKLY,
                 HomeSection.TODOS,
                 HomeSection.WEATHER,
                 HomeSection.TODAY_EVENTS
@@ -405,5 +408,26 @@ class BriefingEngineTest {
         }
         val nightDarkBg = TimePalettes.forSlot(TimeOfDaySlot.NIGHT, forceDark = true).bgTop
         assertTrue(nightDarkBg.red < 0.1f && nightDarkBg.blue < 0.2f)
+    }
+
+    @Test
+    fun dayCloseChoicesMeetContrastTarget() {
+        for (slot in TimeOfDaySlot.values()) {
+            for (dark in listOf(false, true)) {
+                val palette = TimePalettes.forSlot(slot, forceDark = dark)
+                for (fill in listOf(palette.accent, palette.danger)) {
+                    val a = fill.luminance() + 0.05f
+                    val b = choiceTextColor(fill).luminance() + 0.05f
+                    assertTrue(maxOf(a, b) / minOf(a, b) >= 4.5f)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun weeklyPositionSurvivesNormalization() {
+        val order = HomeSection.defaultOrder.reversed()
+        assertEquals(order, HomeSection.normalizeOrder(order))
+        assertEquals(HomeSection.WEEKLY, HomeSection.normalizeOrder(emptyList())[1])
     }
 }
