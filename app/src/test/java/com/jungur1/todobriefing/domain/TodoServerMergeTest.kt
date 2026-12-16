@@ -67,11 +67,14 @@ class TodoServerMergeTest {
     }
 
     @Test
-    fun merge_removesItemsServerNoLongerHas_butKeepsFailedUploads() {
+    fun merge_requiresExplicitTombstone() {
         val gone = todo("gone")
         val failed = todo("failed")
         val start = listOf(gone, failed)
-        val result = TodoServerMerge.merge(start, start, emptyList(), baseOf(gone), emptySet(), failedIds = setOf("failed"))
+        val result = TodoServerMerge.merge(start, start, emptyList(), baseOf(gone), emptySet(), failedIds = setOf("failed"), deletedIds = setOf("gone", "failed"))
+        val partial = TodoServerMerge.merge(start, start, emptyList(), baseOf(gone), emptySet())
+        assertEquals(start, partial.todos)
+        assertEquals(baseOf(gone), partial.base)
         assertEquals(listOf("failed"), result.todos.map { it.id })
         assertFalse(result.base.containsKey("gone"))
     }

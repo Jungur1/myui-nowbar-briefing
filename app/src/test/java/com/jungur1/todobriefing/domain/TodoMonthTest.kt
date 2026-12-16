@@ -19,6 +19,7 @@ class TodoMonthTest {
             task.copy(id = "d", date = "2026-11-16")
         )[15]
         assertTrue(day.showRing)
+        assertFalse(day.showCheck)
         assertEquals(mapOf("학교" to 2, "집" to 1), day.categories)
         assertEquals(3, day.total)
         assertEquals(2, day.count)
@@ -26,9 +27,12 @@ class TodoMonthTest {
         assertTrue(day.description.contains("남은 할 일 2개"))
     }
 
-    @Test fun completedDayHasRingAndZeroWhileEmptyDayHasNoRing() {
+    @Test fun completedDayHasCheckWhileEmptyDayDoesNot() {
         val days = month(task.copy(isDone = true, listName = null))
-        assertTrue(days[15].showRing)
+        assertFalse(days[15].showRing)
+        assertTrue(days[15].showCheck)
+        assertTrue(days[15].description.contains("모두 완료"))
+        assertFalse(days[14].showCheck)
         assertEquals(0, days[15].count)
         assertEquals(1, days[15].categories.size)
         assertFalse(days[14].showRing)

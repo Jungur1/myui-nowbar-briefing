@@ -324,7 +324,7 @@ object BriefingScheduler {
      * 전용 투두 서버와 할 일을 맞춘다(바뀐 항목 올리기 → 오늘 목록 받기).
      * 연동이 꺼져 있으면 null. 실패해도 앱 할 일은 그대로 두고 상태 문구만 남긴다.
      */
-    suspend fun syncTodoServer(context: Context, manual: Boolean = false): TodoServerOutcome? {
+    suspend fun syncTodoServer(context: Context, manual: Boolean = false, selected: String? = null, month: String? = null): TodoServerOutcome? {
         val appContext = context.applicationContext
         val store = BriefingStore(appContext)
         val settings = store.getState().settings
@@ -337,9 +337,13 @@ object BriefingScheduler {
         }
         return todoServerMutex.withLock {
             val start = store.readTodoServerLocalState()
-            val push = TodoServerMerge.computePush(start.todos, start.base, start.tombstoneKeys, start.pendingDoneIds)
+            val pending = TodoServerMerge.computePush(start.todos, start.base, start.tombstoneKeys, start.pendingDoneIds)
             val today = start.activeDate.ifBlank { BriefingEngine.formatTodayDateKey() }
-            val outcome = TodoServerClient.sync(settings.todoServerUrl, token, today, push)
+            val push = if (selected == null) pending else TodoServerMerge.Push(emptyList(), emptyList(), emptyList())
+            val scope = settings.todoServerUrl + "|" + today
+            val outcome = TodoServerClient.sync(settings.todoServerUrl, token, today, push,
+                start.cursor.takeIf { start.scope?.substringBeforeLast("|") == settings.todoServerUrl && selected == null },
+                start.scope != scope, selected, month)
             when (outcome) {
                 is TodoServerOutcome.Success -> {
                     val failedNote = if (outcome.failedIds.isEmpty()) "" else " · 못 올린 항목 ${outcome.failedIds.size}건"
@@ -350,9 +354,10 @@ object BriefingScheduler {
                             outcome.todos + start.todos.filter { it.id !in ids && it.date != null &&
                                 (it.date > today || (it.isDone && it.date < today)) }
                         },
-                        failedIds = outcome.failedIds,
+                        failedIds = if (selected == null) outcome.failedIds else
+                            outcome.failedIds + pending.upserts.map { it.id }, meta = outcome.meta, scope = scope,
                         sentPendingDone = push.doneOnly.toSet(),
-                        statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 오늘 목록 ${BriefingEngine.todosForDay(outcome.todos, BriefingEngine.formatTodayDateKey()).size}건$failedNote)"
+                        statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 수신 ${outcome.todos.size}건$failedNote)"
                     )
                 }
                 is TodoServerOutcome.Error -> store.recordTodoServerStatus(outcome.message, failed = true)

@@ -27,12 +27,14 @@ internal data class TodoCalendarDay(
 ) {
     val total = categories.values.sum()
     val count = if (date > today) total else remaining
-    val showRing = date < today && total > 0
+    val showCheck = date < today && total > 0 && remaining == 0
+    val showRing = date < today && remaining > 0
 
     val description: String
         get() = buildString {
             append("${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일")
             if (date == today) append(", 오늘")
+            if (showCheck) append(", 모두 완료")
             if (date > today) append(", 예정 ${total}개")
             else append(", 전체 ${total}개 중 남은 할 일 ${remaining}개")
             categories.forEach { (name, number) -> append(", $name ${number}개") }

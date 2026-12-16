@@ -63,7 +63,8 @@ object TodoServerMerge {
         server: List<BriefingTodo>,
         baseOld: Map<String, String>,
         tombstoneKeys: Set<String>,
-        failedIds: Set<String> = emptySet()
+        failedIds: Set<String> = emptySet(),
+        deletedIds: Set<String> = emptySet()
     ): Result {
         val startById = start.associateBy { it.id }
         val serverById = server.associateBy { it.id }
@@ -79,7 +80,13 @@ object TodoServerMerge {
                 baseOld[item.id]?.let { newBase[item.id] = it }
                 continue
             }
-            val remote = serverById[item.id] ?: continue // 서버에서 지웠거나 다른 날로 옮김
+            if (item.id in deletedIds) continue
+            val remote = serverById[item.id]
+            if (remote == null) {
+                result += item
+                baseOld[item.id]?.let { newBase[item.id] = it }
+                continue
+            }
             result += item.copy(
                 title = remote.title,
                 isDone = remote.isDone,
@@ -94,11 +101,11 @@ object TodoServerMerge {
         }
         // 요청 중에 앱에서 지운 항목: base를 남겨 다음 동기화 때 삭제를 올린다.
         for (gone in start) {
-            if (gone.id !in nowIds) baseOld[gone.id]?.let { newBase[gone.id] = it }
+            if (gone.id !in nowIds && gone.id !in deletedIds) baseOld[gone.id]?.let { newBase[gone.id] = it }
         }
         // 서버에만 있는 새 항목(뮤이·요이가 추가한 것)
         for (remote in server) {
-            if (remote.id in nowIds || remote.id in startById) continue
+            if (remote.id in deletedIds || remote.id in nowIds || remote.id in startById) continue
             if ("id:${remote.id}" in tombstoneKeys) continue
             result += remote
             newBase[remote.id] = fingerprint(remote)

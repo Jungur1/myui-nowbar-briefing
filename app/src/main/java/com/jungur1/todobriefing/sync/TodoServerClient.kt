@@ -16,11 +16,18 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
+class SyncMeta {
+    var cursor: Long? = null
+    val deleted = mutableSetOf<String>()
+    var days: JSONObject? = null
+}
+
 sealed class TodoServerOutcome {
     data class Success(
         val todos: List<BriefingTodo>,
         val failedIds: Set<String>,
-        val pushed: Int, val calendar: Boolean = true
+        val pushed: Int, val calendar: Boolean = true,
+        val meta: SyncMeta = SyncMeta()
     ) : TodoServerOutcome()
 
     data class Error(val message: String, val retryable: Boolean) : TodoServerOutcome()
@@ -120,7 +127,8 @@ object TodoServerClient {
         baseUrl: String,
         token: String,
         today: String,
-        push: TodoServerMerge.Push
+        push: TodoServerMerge.Push,
+        since: Long? = null, refreshWindow: Boolean = false, selected: String? = null, month: String? = null
     ): TodoServerOutcome = withContext(Dispatchers.IO) {
         val base = normalizeBaseUrl(baseUrl)
         if (!base.startsWith("https://", ignoreCase = true)) {
@@ -144,7 +152,13 @@ object TodoServerClient {
                 setRequestProperty("Authorization", "Bearer ${token.trim()}")
             }
             try {
-                conn.outputStream.use { it.write(buildRequestBody(today, push).toString().toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(buildRequestBody(today, push).apply {
+                    put("scoped", true)
+                    put("since", since)
+                    put("refreshWindow", refreshWindow)
+                    put("selected", selected)
+                    put("month", month)
+                }.toString().toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 when {
                     code == 401 || code == 403 ->
@@ -152,14 +166,15 @@ object TodoServerClient {
                     code !in 200..299 ->
                         return@runCatching TodoServerOutcome.Error("투두 서버 응답 오류($code)", retryable = code >= 500)
                 }
+                val meta = SyncMeta()
                 val (todos, failed, calendar) = try {
-                    readSync(conn.inputStream)
+                    readSync(conn.inputStream, meta)
                 } catch (e: ResponseTooLarge) {
                     return@runCatching TodoServerOutcome.Error(
                         "투두 서버 응답이 너무 큽니다. 최소 ${e.size} B / 상한 $MAX_RESPONSE_BYTES B", retryable = false
                     )
                 }
-                if (calendar) TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size)
+                if (calendar) TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size, meta = meta)
                 else {
                     // Older servers ignore list/date changes and omit future rows.
                     val received = todos.associateBy { it.id }
@@ -180,7 +195,7 @@ object TodoServerClient {
 
     internal class ResponseTooLarge(val size: Int) : java.io.IOException()
 
-    internal fun readSync(input: InputStream): Triple<List<BriefingTodo>, Set<String>, Boolean> {
+    internal fun readSync(input: InputStream, meta: SyncMeta = SyncMeta()): Triple<List<BriefingTodo>, Set<String>, Boolean> {
         val limited = object : FilterInputStream(input) {
             private var total = 0
             private fun count(n: Int) {
@@ -200,6 +215,16 @@ object TodoServerClient {
             reader.beginObject()
             while (reader.hasNext()) {
                 when (reader.nextName()) {
+                    "cursor" -> meta.cursor = reader.nextLong()
+                    "days" -> meta.days = JSONObject(JsonParser.parseReader(reader).toString())
+                    "tombstones" -> {
+                        reader.beginArray()
+                        while (reader.hasNext()) {
+                            val row = JsonParser.parseReader(reader).asJsonObject
+                            if (row.get("deleted_at")?.asLong != null) meta.deleted.add(row.get("id").asString)
+                        }
+                        reader.endArray()
+                    }
                     "calendar" -> calendar = reader.nextBoolean()
                     "todos" -> {
                         reader.beginArray()

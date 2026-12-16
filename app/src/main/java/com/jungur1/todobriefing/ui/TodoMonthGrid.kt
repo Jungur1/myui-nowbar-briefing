@@ -45,14 +45,39 @@ import java.time.YearMonth
 @Composable
 internal fun TodoMonthGrid(
     selectedDate: LocalDate,
+    summary: org.json.JSONObject?,
     today: LocalDate,
     todos: List<BriefingTodo>,
     palette: TimeGlassPalette,
     onSelect: (LocalDate) -> Unit
 ) {
     val month = YearMonth.from(selectedDate)
-    val days = remember(month, today, todos) { todoMonth(month, today, todos) }
-    val colors = remember(todos) { todos.associate { it.categoryName to it.tint() } }
+    val days = remember(month, today, todos, summary, selectedDate) {
+        todoMonth(month, today, todos).map { local ->
+            val key = local.date.toString()
+            if (summary == null || local.date == selectedDate ||
+                kotlin.math.abs(local.date.toEpochDay() - today.toEpochDay()) <= 7) local
+            else {
+                val day = summary.optJSONObject(key)
+                val groups = day?.optJSONObject("categories")
+                val counts = groups?.keys()?.asSequence()?.associateWith {
+                    groups.getJSONObject(it).getInt("total")
+                }.orEmpty()
+                local.copy(remaining = day?.optInt("remaining") ?: 0, categories = counts)
+            }
+        }
+    }
+    val colors = remember(todos, summary) {
+        val result = mutableMapOf<String, Color>()
+        summary?.keys()?.forEach { key ->
+            val groups = summary.getJSONObject(key).getJSONObject("categories")
+            groups.keys().forEach { name ->
+                val index = groups.getJSONObject(name).optInt("color", -1)
+                result[name] = listTints.getOrNull(index) ?: listTints[name.hashCode() and 7]
+            }
+        }
+        todos.associateTo(result) { it.categoryName to it.tint() }
+    }
     val offset = days.first().date.dayOfWeek.value % 7
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth()) {
@@ -74,7 +99,7 @@ internal fun TodoMonthGrid(
             }
         }
         Text(
-            "원은 지난날 전체 할 일의 목록별 비율이에요.\n숫자는 오늘까지 남은 개수, 내일부터 예정 개수예요.",
+            "✓는 모두 완료, 원은 지난날 전체 할 일의 목록별 비율이에요.\n숫자는 오늘까지 남은 개수, 내일부터 예정 개수예요.",
             color = palette.textSecondary, fontSize = 12.sp, lineHeight = 17.sp
         )
         val chosen = days[selectedDate.dayOfMonth - 1]
@@ -84,7 +109,7 @@ internal fun TodoMonthGrid(
                     fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 chosen.categories.forEach { (name, count) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.size(9.dp).background(colors.getValue(name), CircleShape))
+                        Spacer(Modifier.size(9.dp).background((colors[name] ?: palette.accent), CircleShape))
                         Text("$name ${count}개", modifier = Modifier.padding(start = 4.dp),
                             fontSize = 13.sp, color = palette.textPrimary)
                     }
@@ -129,7 +154,7 @@ private fun DayCell(
                     day.categories.forEach { (name, count) ->
                         val sweep = 360f * count / day.total
                         drawArc(
-                            color = colors.getValue(name).copy(alpha = 0.72f),
+                            color = (colors[name] ?: palette.accent).copy(alpha = 0.72f),
                             startAngle = start, sweepAngle = sweep, useCenter = false,
                             topLeft = Offset(center.x - diameter / 2, center.y - diameter / 2),
                             size = Size(diameter, diameter), style = Stroke(width)
@@ -138,7 +163,8 @@ private fun DayCell(
                     }
                 }
             }
-            BasicText(
+            if (day.showCheck) Text("✓", color = palette.accent, fontWeight = FontWeight.Bold)
+            else BasicText(
                 day.count.toString(), modifier = Modifier.padding(if (day.showRing) 5.dp else 1.dp),
                 style = TextStyle(
                     color = if (day.total == 0) palette.textSecondary else palette.textPrimary,

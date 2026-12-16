@@ -347,10 +347,35 @@ export class TodoRepo {
    * 앱 동기화: 앱에서 바뀐 항목(upserts)과 지운 항목(deletes)을 반영하고,
    * 앱이 오늘 보여 줄 목록(오늘 날짜 + 지난 미완료 + 오늘 완료 + 반복)을 돌려준다.
    */
-  async syncFromApp({ today, calendar = false, planner = false, includeReminders = false, upserts = [], deletes = [] }, actor) {
+  async monthCounts(month) {
+    const { results } = await this.db.prepare(`
+      WITH RECURSIVE dates(d) AS (SELECT ? UNION ALL SELECT date(d,'+1 day') FROM dates
+        WHERE date(d,'+1 day') < date(?,'+1 month'))
+      SELECT d, coalesce(t.list, CASE WHEN t.routine THEN '매일' WHEN t.priority THEN '중요' ELSE '할 일' END) AS category,
+        count(*) AS total, max(c.color) AS color, sum(CASE WHEN t.routine THEN t.completed_on IS d ELSE t.done END) AS completed
+      FROM dates JOIN todos t ON t.deleted=0 AND t.date<>'' AND
+        (t.date=d OR (t.routine=1 AND t.date<=d))
+      LEFT JOIN list_colors c ON c.name=t.list GROUP BY d, category ORDER BY d, category`).bind(month+"-01", month+"-01").all();
+    const days = {};
+    for (const r of results) {
+      const entry = days[r.d] ??= { total: 0, completed: 0, remaining: 0, categories: Object.create(null) };
+      entry.total += r.total;
+      entry.completed += r.completed;
+      entry.remaining += r.total - r.completed;
+      entry.categories[r.category] = { total: r.total, remaining: r.total - r.completed, color: r.color };
+    }
+    return days;
+  }
+
+  async syncFromApp({ today, scoped, since, refreshWindow, selected, month, calendar = false, planner = false, includeReminders = false, upserts = [], deletes = [] }, actor) {
     const day = today && isValidDate(today) ? today : this.today();
     if (!Array.isArray(upserts) || !Array.isArray(deletes)) throw new HttpError(400, "upserts·deletes는 배열이어야 해요.");
     if (upserts.length + deletes.length > MAX_SYNC_ITEMS) throw new HttpError(413, "한 번에 보낼 수 있는 항목 수를 넘었어요.");
+    const cursor = Date.now();
+    if (scoped && ((selected != null && !isValidDate(selected)) ||
+        (month != null && !isValidDate(month + "-01")) ||
+        (since != null && (!Number.isSafeInteger(since) || since < 0))))
+      throw new HttpError(400, "Invalid calendar query");
     const applied = { upserted: 0, deleted: 0, errors: [] };
     if (calendar === true) {
       await this.db.prepare("CREATE TABLE IF NOT EXISTS list_colors (name TEXT PRIMARY KEY, color INTEGER NOT NULL)").run();
@@ -395,6 +420,22 @@ export class TodoRepo {
       } catch (e) {
         applied.errors.push({ id: rawId ?? null, error: e.message });
       }
+    }
+    if (calendar === true && scoped === true) {
+      // Inclusive watermark taken before writes covers same-ms updates.
+      const [where, ...args] = selected ? ["t.deleted=0 AND (t.date=? OR (t.routine=1 AND t.date<>'' AND t.date<=?))", selected, selected]
+        : since != null && !refreshWindow ? ["t.updated_at>=?", since]
+        : [`(t.deleted=1 AND t.updated_at>=?) OR t.updated_at>=? OR (t.deleted=0 AND t.date<>'' AND (t.date BETWEEN date(?,'-7 days') AND date(?,'+7 days')
+            OR (t.date<? AND (t.done=0 OR t.routine=1))))`, since ?? 0, since ?? Number.MAX_SAFE_INTEGER, day, day, day];
+      const { results } = await this.db.prepare(
+        `SELECT t.*, c.color FROM todos t LEFT JOIN list_colors c ON t.list=c.name WHERE ${where} ORDER BY t.created_at`
+      ).bind(...args).all();
+      const response = { calendar: true, today: day, applied,
+        todos: results.filter(r => !r.deleted).map(r => ({ ...rowToTodo(r, day), listColor: r.color })),
+        tombstones: results.filter(r => r.deleted).map(r => ({ id: r.id, deleted_at: r.updated_at })) };
+      if (!selected) response.cursor = cursor;
+      if (month) response.days = await this.monthCounts(month);
+      return response;
     }
     if (calendar === true) {
       const { results } = await this.db.prepare(

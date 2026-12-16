@@ -196,6 +196,16 @@ fun BriefingScreen(
     var selected by remember(todayDateKey, todoExpanded) { mutableStateOf(todayDateKey) }
     var marked by remember(selected, todoExpanded) { mutableStateOf(setOf<String>()) }
     val context = LocalContext.current
+    val visibleMonth = selected.take(7)
+    var summary by remember(visibleMonth, todoExpanded) { mutableStateOf<org.json.JSONObject?>(null) }
+    androidx.compose.runtime.LaunchedEffect(todoExpanded, selected, settings.todoServerEnabled) {
+        if (todoExpanded && settings.todoServerEnabled) {
+            val result = com.jungur1.todobriefing.scheduler.BriefingScheduler.syncTodoServer(
+                context, selected = selected, month = visibleMonth.takeIf { summary == null })
+            if (result is com.jungur1.todobriefing.sync.TodoServerOutcome.Success)
+                result.meta.days?.let { summary = it }
+        }
+    }
     val dayItems = calendarTodosForDay(allTodos, selected, todayDateKey)
     val late = allTodos.filter { !it.isDone && !it.isDailyRoutine &&
         (it.date ?: BriefingEngine.formatTodayDateKey(it.createdAt)) < minOf(selected, todayDateKey) }
@@ -277,7 +287,7 @@ fun BriefingScreen(
                         Text("오늘 $completedCount/${todos.size} · $completionPercent%", color = palette.accent)
                     }
                     TodoMonthGrid(
-                        selectedDate = LocalDate.parse(selected),
+                        selectedDate = LocalDate.parse(selected), summary = summary,
                         today = LocalDate.parse(todayDateKey),
                         todos = allTodos,
                         palette = palette,
@@ -1943,7 +1953,7 @@ private fun TodoSwipeRow(
     }
 }
 
-private val listTints = listOf(0xFF5189EB, 0xFF219D88, 0xFFDB6774, 0xFF9673E2,
+internal val listTints = listOf(0xFF5189EB, 0xFF219D88, 0xFFDB6774, 0xFF9673E2,
     0xFFE58A39, 0xFFD360A0, 0xFF749B40, 0xFF778897).map { Color(it) }
 
 internal fun BriefingTodo.tint() = listTints[listColor ?: (listName.orEmpty().hashCode() and 7)]

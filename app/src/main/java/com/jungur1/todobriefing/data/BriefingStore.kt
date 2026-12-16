@@ -94,6 +94,8 @@ class BriefingStore(private val context: Context) {
         val TODO_TOMBSTONES_JSON = stringPreferencesKey("todo_tombstones_json")
         val TODO_SERVER_ENABLED = booleanPreferencesKey("todo_server_enabled")
         val TODO_SERVER_URL = stringPreferencesKey("todo_server_url")
+        val SYNC_CURSOR = longPreferencesKey("todo_cursor")
+        val SYNC_SCOPE = stringPreferencesKey("todo_scope")
         val TODO_SERVER_BASE_JSON = stringPreferencesKey("todo_server_base_json")
         val TODO_SERVER_PENDING_DONE_JSON = stringPreferencesKey("todo_server_pending_done_json")
         val LAST_TODO_SERVER_SYNC_AT = longPreferencesKey("last_todo_server_sync_at")
@@ -522,6 +524,7 @@ class BriefingStore(private val context: Context) {
 
     /** 전용 투두 서버 동기화 직전에 읽는 앱 쪽 상태. */
     data class TodoServerLocalState(
+        val cursor: Long?, val scope: String?,
         val todos: List<BriefingTodo>,
         val base: Map<String, String>,
         val tombstoneKeys: Set<String>,
@@ -532,6 +535,7 @@ class BriefingStore(private val context: Context) {
     suspend fun readTodoServerLocalState(): TodoServerLocalState {
         val prefs = context.briefingDataStore.data.first()
         return TodoServerLocalState(
+            cursor = prefs[Keys.SYNC_CURSOR], scope = prefs[Keys.SYNC_SCOPE],
             todos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()),
             base = decodeStringMap(prefs[Keys.TODO_SERVER_BASE_JSON].orEmpty()),
             tombstoneKeys = decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()).keys,
@@ -548,6 +552,7 @@ class BriefingStore(private val context: Context) {
         serverTodos: List<BriefingTodo>,
         failedIds: Set<String>,
         sentPendingDone: Set<String>,
+        meta: com.jungur1.todobriefing.sync.SyncMeta, scope: String,
         statusMessage: String,
         nowMillis: Long = System.currentTimeMillis()
     ) {
@@ -560,8 +565,12 @@ class BriefingStore(private val context: Context) {
                 server = serverTodos,
                 baseOld = start.base,
                 tombstoneKeys = tombstones.keys,
-                failedIds = failedIds
+                failedIds = failedIds, deletedIds = meta.deleted
             )
+            meta.cursor?.let {
+                prefs[Keys.SYNC_CURSOR] = it
+                prefs[Keys.SYNC_SCOPE] = scope
+            }
             prefs[Keys.TODOS_JSON] = encodeTodos(merged.todos)
             prefs[Keys.TODO_SERVER_BASE_JSON] = encodeStringMap(merged.base)
             val pending = decodeStringSet(prefs[Keys.TODO_SERVER_PENDING_DONE_JSON].orEmpty())
@@ -584,6 +593,7 @@ class BriefingStore(private val context: Context) {
     /** 다른 서버로 바꾸거나 연동을 끌 때: 맞춘 기록을 지워 다음 연결 때 앱 할 일을 새로 올린다. */
     suspend fun resetTodoServerBase() {
         context.briefingDataStore.edit { prefs ->
+            prefs.remove(Keys.SYNC_CURSOR)
             prefs[Keys.TODO_SERVER_BASE_JSON] = ""
             prefs[Keys.TODO_SERVER_PENDING_DONE_JSON] = ""
         }
