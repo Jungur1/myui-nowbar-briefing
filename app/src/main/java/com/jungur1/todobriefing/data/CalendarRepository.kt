@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
 import com.jungur1.todobriefing.model.CalendarEvent
+import com.jungur1.todobriefing.model.CalendarLoad
+import com.jungur1.todobriefing.model.CalendarLoadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -23,19 +25,32 @@ object CalendarRepository {
     suspend fun loadTodayEvents(
         context: Context,
         nowMillis: Long = System.currentTimeMillis()
-    ): List<CalendarEvent> = loadEventsForDayOffset(context, dayOffset = 0, nowMillis = nowMillis)
+    ): List<CalendarEvent> = loadTodayEventsResult(context, nowMillis).events
 
     suspend fun loadTomorrowEvents(
         context: Context,
         nowMillis: Long = System.currentTimeMillis()
-    ): List<CalendarEvent> = loadEventsForDayOffset(context, dayOffset = 1, nowMillis = nowMillis)
+    ): List<CalendarEvent> = loadTomorrowEventsResult(context, nowMillis).events
+
+    /** 오늘 일정 + 조회 상태(정상·권한 없음·읽기 실패). 화면이 빈 목록을 "일정 없음"으로 오해하지 않게 한다. */
+    suspend fun loadTodayEventsResult(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CalendarLoad = loadEventsForDayOffset(context, dayOffset = 0, nowMillis = nowMillis)
+
+    suspend fun loadTomorrowEventsResult(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): CalendarLoad = loadEventsForDayOffset(context, dayOffset = 1, nowMillis = nowMillis)
 
     private suspend fun loadEventsForDayOffset(
         context: Context,
         dayOffset: Int,
         nowMillis: Long
-    ): List<CalendarEvent> = withContext(Dispatchers.IO) {
-        if (!hasCalendarPermission(context)) return@withContext emptyList()
+    ): CalendarLoad = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermission(context)) {
+            return@withContext CalendarLoad(emptyList(), CalendarLoadStatus.NO_PERMISSION)
+        }
 
         val startOfDay = Calendar.getInstance().apply {
             timeInMillis = nowMillis
@@ -66,14 +81,15 @@ object CalendarRepository {
         )
 
         val results = mutableListOf<CalendarEvent>()
-        runCatching {
-            context.contentResolver.query(
+        val queried = runCatching {
+            val opened = context.contentResolver.query(
                 builder.build(),
                 projection,
                 null,
                 null,
                 "${CalendarContract.Instances.BEGIN} ASC"
-            )?.use { cursor ->
+            ) ?: error("캘린더 제공자가 응답하지 않음")
+            opened.use { cursor ->
                 val idxId = cursor.getColumnIndex(CalendarContract.Instances.EVENT_ID)
                 val idxTitle = cursor.getColumnIndex(CalendarContract.Instances.TITLE)
                 val idxBegin = cursor.getColumnIndex(CalendarContract.Instances.BEGIN)
@@ -102,6 +118,15 @@ object CalendarRepository {
             }
         }
 
-        results.distinctBy { "${it.id}_${it.startMillis}" }
+        if (queried.isFailure) {
+            // 조회 중 권한이 철회됐으면(SecurityException) 권한 없음으로, 그 밖은 읽기 실패로 알린다.
+            val status = if (queried.exceptionOrNull() is SecurityException) {
+                CalendarLoadStatus.NO_PERMISSION
+            } else {
+                CalendarLoadStatus.FAILED
+            }
+            return@withContext CalendarLoad(emptyList(), status)
+        }
+        CalendarLoad(results.distinctBy { "${it.id}_${it.startMillis}" }, CalendarLoadStatus.OK)
     }
 }

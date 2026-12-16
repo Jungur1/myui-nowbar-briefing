@@ -113,6 +113,7 @@ import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.DailyCompletionRecord
 import com.jungur1.todobriefing.model.HomeSection
+import com.jungur1.todobriefing.model.CalendarLoadStatus
 import com.jungur1.todobriefing.model.SyncedBriefingSnapshot
 import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.model.WeeklyCompletionDay
@@ -143,6 +144,8 @@ fun BriefingScreen(
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
     lastSyncLabel: String,
+    todayCalendarStatus: CalendarLoadStatus = CalendarLoadStatus.OK,
+    tomorrowCalendarStatus: CalendarLoadStatus = CalendarLoadStatus.OK,
     nowMillis: Long = System.currentTimeMillis(),
     quickCaptureRequest: QuickCaptureRequest? = null,
     onQuickCaptureConsumed: () -> Unit = {},
@@ -519,13 +522,45 @@ fun BriefingScreen(
                         priorityRemaining > 0 -> "남은 ${remainingCount}건 (우선 ${priorityRemaining}건)"
                         else -> "남은 할 일 ${remainingCount}건"
                     }
-                    Text(
-                        text = kw(statusSummary) + "\n" + kw(lastSyncLabel),
-                        color = palette.textSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.weight(1f)
+                    // 뮤이 브리핑 동기화가 실패했으면 "최근 갱신" 대신 실패와 마지막 성공 시각을 빨간 글씨로 보인다.
+                    val syncErrorLabel = BriefingEngine.buildSyncErrorLabel(
+                        syncSourceMode = settings.syncSourceMode,
+                        errorKind = settings.lastBriefingSyncErrorKind,
+                        lastSuccessAtMillis = settings.lastBriefingSyncAt,
+                        nowMillis = nowMillis
                     )
+                    val syncNeedsAction = settings.lastBriefingSyncErrorKind?.needsUserAction == true
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = kw(statusSummary),
+                            color = palette.textSecondary,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                        if (syncErrorLabel != null) {
+                            Text(
+                                text = kw(syncErrorLabel),
+                                color = palette.danger,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = if (syncNeedsAction) {
+                                    Modifier.clickable(onClickLabel = "브리핑 연동 설정 열기") {
+                                        onOpenScreen(AppScreen.SETTINGS)
+                                    }
+                                } else {
+                                    Modifier.clickable(onClickLabel = "다시 동기화") { onRefreshNow() }
+                                }
+                            )
+                        } else {
+                            Text(
+                                text = kw(lastSyncLabel),
+                                color = palette.textSecondary,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp
+                            )
+                        }
+                    }
                     if (settings.morningAlarmEnabled) {
                         Spacer(modifier = Modifier.width(8.dp))
                         Row(
@@ -641,11 +676,9 @@ fun BriefingScreen(
                 HomeSection.TODAY_EVENTS -> {
                     if (settings.showTodayEvents) {
                         item(key = "narrative_today_events") {
-                            val upcoming = events.count { it.isAllDay || it.endMillis > nowMillis }
                             Text(
                                 text = kw(
-                                    if (upcoming > 0) "오늘 일정이 ${upcoming}개 남았습니다."
-                                    else "오늘 남은 일정은 없습니다."
+                                    BriefingEngine.buildTodayEventsNarrative(events, todayCalendarStatus, nowMillis)
                                 ),
                                 color = palette.textPrimary,
                                 fontSize = 16.sp,
@@ -660,11 +693,12 @@ fun BriefingScreen(
                                 events = events,
                                 nowMillis = nowMillis,
                                 highlightStatus = true,
-                                hasCalendarPermission = diagnostics?.hasCalendarPermission == true,
+                                calendarStatus = todayCalendarStatus,
                                 icon = Icons.Rounded.CalendarMonth,
                                 palette = palette,
                                 reduceTransparency = reduceTransparency,
-                                onRequestCalendarPermission = onRequestCalendarPermission
+                                onRequestCalendarPermission = onRequestCalendarPermission,
+                                onRetry = onRefreshNow
                             )
                         }
                     }
@@ -679,11 +713,12 @@ fun BriefingScreen(
                                 events = tomorrowEvents,
                                 nowMillis = nowMillis,
                                 highlightStatus = false,
-                                hasCalendarPermission = diagnostics?.hasCalendarPermission == true,
+                                calendarStatus = tomorrowCalendarStatus,
                                 icon = Icons.AutoMirrored.Rounded.EventNote,
                                 palette = palette,
                                 reduceTransparency = reduceTransparency,
-                                onRequestCalendarPermission = onRequestCalendarPermission
+                                onRequestCalendarPermission = onRequestCalendarPermission,
+                                onRetry = onRefreshNow
                             )
                         }
                     }
@@ -1322,11 +1357,12 @@ private fun EventsSectionCard(
     events: List<CalendarEvent>,
     nowMillis: Long,
     highlightStatus: Boolean,
-    hasCalendarPermission: Boolean,
+    calendarStatus: CalendarLoadStatus,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
-    onRequestCalendarPermission: () -> Unit
+    onRequestCalendarPermission: () -> Unit,
+    onRetry: () -> Unit
 ) {
     GlassCard(
         palette = palette,
@@ -1357,10 +1393,11 @@ private fun EventsSectionCard(
             Text(
                 text = when {
                     events.isNotEmpty() -> "${events.size}건"
-                    hasCalendarPermission -> "0건"
+                    calendarStatus == CalendarLoadStatus.OK -> "0건"
+                    calendarStatus == CalendarLoadStatus.FAILED -> "읽기 실패"
                     else -> "미연동"
                 },
-                color = palette.textSecondary,
+                color = if (events.isEmpty() && calendarStatus == CalendarLoadStatus.FAILED) palette.danger else palette.textSecondary,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium
             )
@@ -1368,7 +1405,32 @@ private fun EventsSectionCard(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (events.isEmpty() && !hasCalendarPermission) {
+        if (events.isNotEmpty() && calendarStatus == CalendarLoadStatus.FAILED) {
+            Text(
+                text = kw("기기 캘린더를 읽지 못해 브리핑에 들어온 일정만 보여요."),
+                color = palette.danger,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clickable(onClickLabel = "캘린더 다시 불러오기") { onRetry() }
+                    .padding(bottom = 8.dp)
+            )
+        }
+
+        if (events.isEmpty() && calendarStatus == CalendarLoadStatus.FAILED) {
+            // 권한은 있는데 조회가 실패한 경우: "일정 없음"과 구분해서 알리고 다시 시도하게 한다.
+            Text(
+                text = kw("캘린더를 읽지 못했어요. 일정이 없는 게 아니라 불러오기에 실패한 거예요."),
+                color = palette.textSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            FilledTonalButton(
+                onClick = onRetry,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text("다시 불러오기")
+            }
+        } else if (events.isEmpty() && calendarStatus == CalendarLoadStatus.NO_PERMISSION) {
             Text(
                 text = kw("기기에 동기화된 캘린더를 읽거나 설정에서 브리핑 파일을 연동하면 일정이 자동으로 채워져요."),
                 color = palette.textSecondary,

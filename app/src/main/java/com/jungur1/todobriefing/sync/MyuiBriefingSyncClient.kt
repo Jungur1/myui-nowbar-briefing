@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.jungur1.todobriefing.BuildConfig
 import com.jungur1.todobriefing.model.BriefingAuthMode
+import com.jungur1.todobriefing.model.BriefingSyncErrorKind
 import com.jungur1.todobriefing.model.ParsedBriefing
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -13,7 +14,10 @@ import java.net.URL
 
 sealed class BriefingSyncOutcome {
     data class Success(val briefing: ParsedBriefing) : BriefingSyncOutcome()
-    data class Error(val message: String) : BriefingSyncOutcome()
+    data class Error(
+        val message: String,
+        val kind: BriefingSyncErrorKind = BriefingSyncErrorKind.TRANSIENT
+    ) : BriefingSyncOutcome()
 }
 
 /**
@@ -36,12 +40,13 @@ object MyuiBriefingSyncClient {
         val cleanUrl = url.trim()
         if (!cleanUrl.startsWith("https://", ignoreCase = true)) {
             return@withContext BriefingSyncOutcome.Error(
-                "보안을 위해 https:// 주소만 허용됩니다."
+                "보안을 위해 https:// 주소만 허용됩니다.",
+                BriefingSyncErrorKind.CONFIG
             )
         }
 
         val parsedUrl = runCatching { URL(cleanUrl) }.getOrNull()
-            ?: return@withContext BriefingSyncOutcome.Error("올바른 URL 형식이 아닙니다.")
+            ?: return@withContext BriefingSyncOutcome.Error("올바른 URL 형식이 아닙니다.", BriefingSyncErrorKind.CONFIG)
 
         runCatching {
             val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
@@ -75,38 +80,47 @@ object MyuiBriefingSyncClient {
                     val location = conn.getHeaderField("Location").orEmpty()
                     return@withContext if (location.contains("cloudflareaccess.com", ignoreCase = true)) {
                         BriefingSyncOutcome.Error(
-                            "Cloudflare Access 인증이 필요합니다. CF Access Service Token을 입력하거나 Drive 파일 연동을 사용해 주세요."
+                            "Cloudflare Access 인증이 필요합니다. CF Access Service Token을 입력하거나 Drive 파일 연동을 사용해 주세요.",
+                            BriefingSyncErrorKind.AUTH
                         )
                     } else {
-                        BriefingSyncOutcome.Error("리다이렉트(HTTP $code)가 발생했습니다. 최종 브리핑 API 주소를 확인해 주세요.")
+                        BriefingSyncOutcome.Error(
+                            "리다이렉트(HTTP $code)가 발생했습니다. 최종 브리핑 API 주소를 확인해 주세요.",
+                            BriefingSyncErrorKind.CONFIG
+                        )
                     }
                 }
                 if (code == HttpURLConnection.HTTP_UNAUTHORIZED || code == HttpURLConnection.HTTP_FORBIDDEN) {
                     return@withContext BriefingSyncOutcome.Error(
-                        "인증 실패 (HTTP $code). 토큰을 확인해 주세요."
+                        "인증 실패 (HTTP $code). 토큰을 확인해 주세요.",
+                        BriefingSyncErrorKind.AUTH
                     )
                 }
                 if (code !in 200..299) {
-                    return@withContext BriefingSyncOutcome.Error("브리핑 서버 오류 (HTTP $code)")
+                    return@withContext BriefingSyncOutcome.Error(
+                        "브리핑 서버 오류 (HTTP $code)",
+                        classifyHttpStatus(code)
+                    )
                 }
 
                 val contentType = conn.contentType.orEmpty().lowercase()
                 val body = readBoundedUtf8(conn.inputStream)
                 if (contentType.contains("text/html") || body.trimStart().startsWith("<!DOCTYPE html", ignoreCase = true)) {
                     return@withContext BriefingSyncOutcome.Error(
-                        "로그인 HTML 페이지가 반환되었습니다. 인증 토큰을 확인하거나 Drive 파일 연동을 사용해 주세요."
+                        "로그인 HTML 페이지가 반환되었습니다. 인증 토큰을 확인하거나 Drive 파일 연동을 사용해 주세요.",
+                        BriefingSyncErrorKind.AUTH
                     )
                 }
 
                 BriefingFeedParser.parse(body, nowMillis).fold(
                     onSuccess = { BriefingSyncOutcome.Success(it) },
-                    onFailure = { BriefingSyncOutcome.Error(it.message ?: "브리핑 형식 해석 실패") }
+                    onFailure = { BriefingSyncOutcome.Error(it.message ?: "브리핑 형식 해석 실패", BriefingSyncErrorKind.FORMAT) }
                 )
             } finally {
                 conn.disconnect()
             }
         }.getOrElse { ex ->
-            BriefingSyncOutcome.Error("브리핑 동기화 실패: ${ex.javaClass.simpleName}")
+            BriefingSyncOutcome.Error("브리핑 동기화 실패: ${ex.javaClass.simpleName}", classifyException(ex))
         }
     }
 
@@ -117,15 +131,34 @@ object MyuiBriefingSyncClient {
     ): BriefingSyncOutcome = withContext(Dispatchers.IO) {
         runCatching {
             val stream = context.contentResolver.openInputStream(uri)
-                ?: return@withContext BriefingSyncOutcome.Error("선택한 파일을 열 수 없습니다. 다시 선택해 주세요.")
+                ?: return@withContext BriefingSyncOutcome.Error(
+                    "선택한 파일을 열 수 없습니다. 다시 선택해 주세요.",
+                    BriefingSyncErrorKind.CONFIG
+                )
             val body = stream.use { readBoundedUtf8(it) }
             BriefingFeedParser.parse(body, nowMillis).fold(
                 onSuccess = { BriefingSyncOutcome.Success(it) },
-                onFailure = { BriefingSyncOutcome.Error(it.message ?: "브리핑 파일 해석 실패") }
+                onFailure = { BriefingSyncOutcome.Error(it.message ?: "브리핑 파일 해석 실패", BriefingSyncErrorKind.FORMAT) }
             )
         }.getOrElse { ex ->
-            BriefingSyncOutcome.Error("파일 읽기 실패: ${ex.javaClass.simpleName}")
+            BriefingSyncOutcome.Error("파일 읽기 실패: ${ex.javaClass.simpleName}", classifyException(ex))
         }
+    }
+
+    /** 2xx·401·403 밖의 HTTP 상태. 408·429·5xx는 잠시 뒤 재시도, 나머지 4xx(404 등)는 주소 설정 문제. */
+    internal fun classifyHttpStatus(code: Int): BriefingSyncErrorKind = when {
+        code == 408 || code == 429 || code >= 500 -> BriefingSyncErrorKind.TRANSIENT
+        else -> BriefingSyncErrorKind.CONFIG
+    }
+
+    /**
+     * 예외 분류. 파일이 사라졌거나 접근 권한을 잃은 경우는 다시 선택해야 하므로 CONFIG,
+     * 네트워크 끊김·시간 초과 같은 입출력 오류는 TRANSIENT, 크기 초과 등 나머지는 FORMAT.
+     */
+    internal fun classifyException(ex: Throwable): BriefingSyncErrorKind = when (ex) {
+        is SecurityException, is java.io.FileNotFoundException -> BriefingSyncErrorKind.CONFIG
+        is java.io.IOException -> BriefingSyncErrorKind.TRANSIENT
+        else -> BriefingSyncErrorKind.FORMAT
     }
 
     private fun readBoundedUtf8(stream: java.io.InputStream): String {

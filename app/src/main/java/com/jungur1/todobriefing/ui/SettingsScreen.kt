@@ -609,15 +609,24 @@ fun SettingsScreen(
 
                 if (settings.lastBriefingSyncStatus.isNotBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    val timePrefix = if (settings.lastBriefingSyncAt > 0L) {
-                        val formatted = SimpleDateFormat("HH:mm", Locale.KOREA).format(Date(settings.lastBriefingSyncAt))
-                        "[$formatted] "
+                    // 시각은 마지막 "시도" 기준. 실패면 빨간 글씨와 함께 마지막 성공 시각을 따로 붙인다.
+                    val isError = settings.lastBriefingSyncErrorKind != null
+                    val shownAt = settings.lastBriefingSyncAttemptAt.takeIf { it > 0L }
+                        ?: settings.lastBriefingSyncAt
+                    val fmt = SimpleDateFormat("M/d HH:mm", Locale.KOREA)
+                    val timePrefix = if (shownAt > 0L) "[${fmt.format(Date(shownAt))}] " else ""
+                    val successSuffix = if (isError) {
+                        if (settings.lastBriefingSyncAt > 0L) {
+                            "\n마지막 성공: ${fmt.format(Date(settings.lastBriefingSyncAt))}"
+                        } else {
+                            "\n아직 성공한 동기화가 없습니다."
+                        }
                     } else {
                         ""
                     }
                     Text(
-                        text = "$timePrefix${settings.lastBriefingSyncStatus}",
-                        color = palette.textPrimary,
+                        text = "$timePrefix${settings.lastBriefingSyncStatus}$successSuffix",
+                        color = if (isError) palette.danger else palette.textPrimary,
                         fontSize = 12.sp
                     )
                 }

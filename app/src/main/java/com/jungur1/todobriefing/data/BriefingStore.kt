@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.model.BriefingAuthMode
 import com.jungur1.todobriefing.model.BriefingSettings
+import com.jungur1.todobriefing.model.BriefingSyncErrorKind
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
@@ -71,6 +72,8 @@ class BriefingStore(private val context: Context) {
         val SYNC_DOCUMENT_NAME = stringPreferencesKey("sync_document_name")
         val LAST_BRIEFING_SYNC_AT = longPreferencesKey("last_briefing_sync_at")
         val LAST_BRIEFING_SYNC_STATUS = stringPreferencesKey("last_briefing_sync_status")
+        val LAST_BRIEFING_SYNC_ATTEMPT_AT = longPreferencesKey("last_briefing_sync_attempt_at")
+        val LAST_BRIEFING_SYNC_ERROR_KIND = stringPreferencesKey("last_briefing_sync_error_kind")
         val SYNCED_SNAPSHOT_JSON = stringPreferencesKey("synced_snapshot_json")
         val SHOW_WEATHER = booleanPreferencesKey("show_weather")
         val SHOW_TODAY_EVENTS = booleanPreferencesKey("show_today_events")
@@ -434,14 +437,26 @@ class BriefingStore(private val context: Context) {
             )
             prefs[Keys.SYNCED_SNAPSHOT_JSON] = encodeSnapshot(snapshot)
             prefs[Keys.LAST_BRIEFING_SYNC_AT] = nowMillis
+            prefs[Keys.LAST_BRIEFING_SYNC_ATTEMPT_AT] = nowMillis
+            prefs[Keys.LAST_BRIEFING_SYNC_ERROR_KIND] = ""
             prefs[Keys.LAST_BRIEFING_SYNC_STATUS] =
                 "동기화 성공 (${parsed.sourceLabel} · 할 일 ${parsed.todos.size}건 · 일정 ${parsed.events.size}건)"
         }
     }
 
-    suspend fun recordBriefingSyncStatus(message: String) {
+    /**
+     * 동기화 실패를 기록한다. 마지막 성공 시각([Keys.LAST_BRIEFING_SYNC_AT])은 건드리지 않고
+     * 시도 시각과 오류 종류만 바꾼다. 그래야 화면이 실패를 "방금 갱신"으로 보이지 않는다.
+     */
+    suspend fun recordBriefingSyncFailure(
+        message: String,
+        kind: BriefingSyncErrorKind,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
         context.briefingDataStore.edit { prefs ->
             prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = message
+            prefs[Keys.LAST_BRIEFING_SYNC_ATTEMPT_AT] = nowMillis
+            prefs[Keys.LAST_BRIEFING_SYNC_ERROR_KIND] = kind.name
         }
     }
 
@@ -449,6 +464,7 @@ class BriefingStore(private val context: Context) {
         context.briefingDataStore.edit { prefs ->
             prefs[Keys.SYNCED_SNAPSHOT_JSON] = ""
             prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = "연동된 브리핑 데이터를 초기화했습니다."
+            prefs[Keys.LAST_BRIEFING_SYNC_ERROR_KIND] = ""
         }
     }
 
@@ -504,6 +520,10 @@ class BriefingStore(private val context: Context) {
             syncDocumentName = prefs[Keys.SYNC_DOCUMENT_NAME].orEmpty(),
             lastBriefingSyncAt = prefs[Keys.LAST_BRIEFING_SYNC_AT] ?: 0L,
             lastBriefingSyncStatus = prefs[Keys.LAST_BRIEFING_SYNC_STATUS].orEmpty(),
+            lastBriefingSyncAttemptAt = prefs[Keys.LAST_BRIEFING_SYNC_ATTEMPT_AT] ?: 0L,
+            lastBriefingSyncErrorKind = prefs[Keys.LAST_BRIEFING_SYNC_ERROR_KIND]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { BriefingSyncErrorKind.valueOf(it) }.getOrNull() },
             showWeather = prefs[Keys.SHOW_WEATHER] ?: true,
             showTodayEvents = prefs[Keys.SHOW_TODAY_EVENTS] ?: true,
             showTomorrowEvents = prefs[Keys.SHOW_TOMORROW_EVENTS] ?: true,

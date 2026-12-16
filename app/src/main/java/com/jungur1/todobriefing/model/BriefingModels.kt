@@ -177,6 +177,28 @@ enum class ThemeMode(val label: String) {
     DARK("다크")
 }
 
+/** 브리핑 동기화 실패 종류. TRANSIENT만 자동 재시도하고, 나머지는 사용자가 고쳐야 하거나 다음 갱신을 기다린다. */
+enum class BriefingSyncErrorKind {
+    /** 오프라인·시간 초과·서버 5xx 등 잠시 뒤 다시 하면 풀릴 수 있는 오류 */
+    TRANSIENT,
+    /** 401/403, Cloudflare 로그인 리다이렉트 등 토큰을 고쳐야 하는 오류 */
+    AUTH,
+    /** URL·파일 미설정, 404, 파일 접근 권한 상실 등 연동 설정을 고쳐야 하는 오류 */
+    CONFIG,
+    /** 받은 브리핑의 형식이 깨진 오류 */
+    FORMAT;
+
+    val needsUserAction: Boolean get() = this == AUTH || this == CONFIG
+}
+
+/** 기기 캘린더 조회 결과. 빈 목록이 "일정 없음"인지 "못 읽음"인지 구분한다. */
+enum class CalendarLoadStatus { OK, NO_PERMISSION, FAILED }
+
+data class CalendarLoad(
+    val events: List<CalendarEvent>,
+    val status: CalendarLoadStatus
+)
+
 enum class BriefingAuthMode(val label: String) {
     NONE("인증 없음"),
     BEARER_TOKEN("Bearer 토큰"),
@@ -206,6 +228,10 @@ data class BriefingSettings(
     val syncDocumentName: String = "",
     val lastBriefingSyncAt: Long = 0L,
     val lastBriefingSyncStatus: String = "",
+    /** 마지막 동기화 시도 시각(성공·실패 모두). [lastBriefingSyncAt]은 마지막 성공 시각. */
+    val lastBriefingSyncAttemptAt: Long = 0L,
+    /** 마지막 시도가 실패했으면 그 종류, 성공했으면 null */
+    val lastBriefingSyncErrorKind: BriefingSyncErrorKind? = null,
     val showWeather: Boolean = true,
     val showTodayEvents: Boolean = true,
     val showTomorrowEvents: Boolean = true,

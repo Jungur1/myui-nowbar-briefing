@@ -51,6 +51,7 @@ import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.CalendarEvent
+import com.jungur1.todobriefing.model.CalendarLoadStatus
 import com.jungur1.todobriefing.scheduler.BriefingScheduler
 import com.jungur1.todobriefing.sync.BriefingSyncOutcome
 import com.jungur1.todobriefing.sync.BriefingSyncSecretStore
@@ -91,6 +92,8 @@ class MainActivity : ComponentActivity() {
 
     private var todayEventsState by mutableStateOf<List<CalendarEvent>>(emptyList())
     private var tomorrowEventsState by mutableStateOf<List<CalendarEvent>>(emptyList())
+    private var todayCalendarStatusState by mutableStateOf(CalendarLoadStatus.OK)
+    private var tomorrowCalendarStatusState by mutableStateOf(CalendarLoadStatus.OK)
     private var canScheduleExactAlarmsState by mutableStateOf(true)
     private var diagnosticsState by mutableStateOf<LiveDiagnostics?>(null)
     private var lastSyncLabelState by mutableStateOf("동기화 대기")
@@ -258,6 +261,8 @@ class MainActivity : ComponentActivity() {
                                 palette = palette,
                                 reduceTransparency = effectiveReduceTransparency,
                                 lastSyncLabel = lastSyncLabelState,
+                                todayCalendarStatus = todayCalendarStatusState,
+                                tomorrowCalendarStatus = tomorrowCalendarStatusState,
                                 nowMillis = nowTickMillis,
                                 quickCaptureRequest = quickCaptureRequestState,
                                 onQuickCaptureConsumed = { quickCaptureRequestState = null },
@@ -515,8 +520,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         canScheduleExactAlarmsState = BriefingScheduler.canScheduleExactAlarms(applicationContext)
         lifecycleScope.launch {
-            todayEventsState = CalendarRepository.loadTodayEvents(applicationContext)
-            tomorrowEventsState = CalendarRepository.loadTomorrowEvents(applicationContext)
+            reloadCalendarEvents()
             refreshDiagnosticsOnly()
             // 알 수 없는 앱 설치 권한을 방금 허용하고 돌아온 경우 대기 중인 APK 자동 실행
             val pending = pendingApkFile
@@ -547,10 +551,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 기기 캘린더를 다시 읽고, 빈 목록이 "일정 없음"인지 "권한 없음·읽기 실패"인지 상태도 함께 둔다. */
+    private suspend fun reloadCalendarEvents() {
+        val today = CalendarRepository.loadTodayEventsResult(applicationContext)
+        val tomorrow = CalendarRepository.loadTomorrowEventsResult(applicationContext)
+        todayEventsState = today.events
+        todayCalendarStatusState = today.status
+        tomorrowEventsState = tomorrow.events
+        tomorrowCalendarStatusState = tomorrow.status
+    }
+
     private fun syncNow(forceIfDismissed: Boolean, includeExternalSync: Boolean = true) {
         lifecycleScope.launch {
-            todayEventsState = CalendarRepository.loadTodayEvents(applicationContext)
-            tomorrowEventsState = CalendarRepository.loadTomorrowEvents(applicationContext)
+            reloadCalendarEvents()
             BriefingScheduler.syncAndPost(
                 applicationContext,
                 forceIfDismissed = forceIfDismissed,
@@ -634,8 +647,7 @@ class MainActivity : ComponentActivity() {
             briefingSyncUiState = briefingSyncUiState.copy(isSyncing = true)
             val outcome = BriefingScheduler.syncExternalBriefing(applicationContext, forceManual = true)
             briefingSyncUiState = briefingSyncUiState.copy(isSyncing = false)
-            todayEventsState = CalendarRepository.loadTodayEvents(applicationContext)
-            tomorrowEventsState = CalendarRepository.loadTomorrowEvents(applicationContext)
+            reloadCalendarEvents()
             BriefingScheduler.syncAndPost(
                 applicationContext,
                 forceIfDismissed = true,

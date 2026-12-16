@@ -1,6 +1,9 @@
 package com.jungur1.todobriefing.domain
 
 import com.jungur1.todobriefing.model.BriefingSettings
+import com.jungur1.todobriefing.model.BriefingSyncErrorKind
+import com.jungur1.todobriefing.model.BriefingSyncSourceMode
+import com.jungur1.todobriefing.model.CalendarLoadStatus
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
@@ -530,6 +533,61 @@ class BriefingEngineTest {
         assertEquals(
             "하루 종일 영하예요 · 최고 -2°, 따뜻하게 입으세요",
             BriefingEngine.buildWeatherNarrative(WeatherInfo(conditionText = "맑음", currentTempC = -5, minTempC = -9, maxTempC = -2))
+        )
+    }
+
+    @Test
+    fun syncErrorLabelKeepsLastSuccessTimeAndHidesWhenOk() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 16, 30, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val success = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 14, 20, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val https = BriefingSyncSourceMode.HTTPS_API
+        // 성공 상태이거나 연동을 안 쓰면 아무것도 띄우지 않는다.
+        assertNull(BriefingEngine.buildSyncErrorLabel(https, null, success, now))
+        assertNull(BriefingEngine.buildSyncErrorLabel(BriefingSyncSourceMode.NONE, BriefingSyncErrorKind.AUTH, success, now))
+        // 실패는 "최근 갱신"이 아니라 마지막 성공 시각과 함께.
+        assertEquals(
+            "브리핑 연결 실패 · 마지막 성공 14:20",
+            BriefingEngine.buildSyncErrorLabel(https, BriefingSyncErrorKind.TRANSIENT, success, now)
+        )
+        assertEquals(
+            "브리핑 연결 실패 · 아직 받은 브리핑 없음",
+            BriefingEngine.buildSyncErrorLabel(https, BriefingSyncErrorKind.TRANSIENT, 0L, now)
+        )
+        assertEquals(
+            "브리핑 형식 오류 · 마지막 성공 12/15 14:20",
+            BriefingEngine.buildSyncErrorLabel(https, BriefingSyncErrorKind.FORMAT, success - 24 * 3_600_000L, now)
+        )
+        assertTrue(BriefingEngine.buildSyncErrorLabel(https, BriefingSyncErrorKind.AUTH, success, now)!!.contains("토큰"))
+        assertTrue(BriefingSyncErrorKind.AUTH.needsUserAction)
+        assertTrue(BriefingSyncErrorKind.CONFIG.needsUserAction)
+        assertFalse(BriefingSyncErrorKind.TRANSIENT.needsUserAction)
+    }
+
+    @Test
+    fun todayEventsNarrativeSeparatesEmptyFromUnreadable() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 16, 30, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val h = 3_600_000L
+        val upcoming = CalendarEvent(1L, "스터디", now + h, now + 2 * h)
+        val passed = CalendarEvent(2L, "수업", now - 3 * h, now - 2 * h)
+        assertEquals("오늘 남은 일정은 없습니다.", BriefingEngine.buildTodayEventsNarrative(emptyList(), CalendarLoadStatus.OK, now))
+        assertEquals(
+            "캘린더를 읽지 못해 일정을 확인하지 못했어요.",
+            BriefingEngine.buildTodayEventsNarrative(emptyList(), CalendarLoadStatus.FAILED, now)
+        )
+        assertEquals(
+            "캘린더가 연동되지 않아 일정을 확인하지 못했어요.",
+            BriefingEngine.buildTodayEventsNarrative(emptyList(), CalendarLoadStatus.NO_PERMISSION, now)
+        )
+        assertEquals("오늘 일정이 1개 남았습니다.", BriefingEngine.buildTodayEventsNarrative(listOf(upcoming, passed), CalendarLoadStatus.FAILED, now))
+        assertEquals(
+            "오늘 남은 일정은 없습니다 · 기기 캘린더는 읽지 못했어요.",
+            BriefingEngine.buildTodayEventsNarrative(listOf(passed), CalendarLoadStatus.FAILED, now)
         )
     }
 }

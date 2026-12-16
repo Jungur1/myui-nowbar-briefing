@@ -20,6 +20,7 @@ import com.jungur1.todobriefing.data.CalendarRepository
 import com.jungur1.todobriefing.data.WeatherRepository
 import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.model.BriefingSettings
+import com.jungur1.todobriefing.model.BriefingSyncErrorKind
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.WeatherInfo
@@ -274,7 +275,7 @@ object BriefingScheduler {
             BriefingSyncSourceMode.HTTPS_API -> {
                 if (settings.syncFeedUrl.isBlank()) {
                     if (forceManual) {
-                        BriefingSyncOutcome.Error("브리핑 피드 HTTPS URL을 입력해 주세요.")
+                        BriefingSyncOutcome.Error("브리핑 피드 HTTPS URL을 입력해 주세요.", BriefingSyncErrorKind.CONFIG)
                     } else {
                         return null
                     }
@@ -293,7 +294,7 @@ object BriefingScheduler {
             BriefingSyncSourceMode.DOCUMENT_FILE -> {
                 if (settings.syncDocumentUri.isBlank()) {
                     if (forceManual) {
-                        BriefingSyncOutcome.Error("Drive 또는 로컬 브리핑 파일을 먼저 선택해 주세요.")
+                        BriefingSyncOutcome.Error("Drive 또는 로컬 브리핑 파일을 먼저 선택해 주세요.", BriefingSyncErrorKind.CONFIG)
                     } else {
                         return null
                     }
@@ -309,8 +310,29 @@ object BriefingScheduler {
 
         when (outcome) {
             is BriefingSyncOutcome.Success -> store.applySyncedBriefing(outcome.briefing, nowMillis)
-            is BriefingSyncOutcome.Error -> store.recordBriefingSyncStatus(outcome.message)
+            is BriefingSyncOutcome.Error -> store.recordBriefingSyncFailure(outcome.message, outcome.kind, nowMillis)
         }
+        return outcome
+    }
+
+    /**
+     * WorkManager 주기 갱신용. 외부 동기화 결과를 돌려줘서 Worker가 일시 오류일 때만 재시도할 수 있게 한다.
+     * 외부 동기화 중 예기치 못한 예외는 일시 오류로 기록한다(실패를 성공처럼 숨기지 않음).
+     */
+    suspend fun refreshInBackground(context: Context): BriefingSyncOutcome? {
+        val appContext = context.applicationContext
+        val outcome = runCatching { syncExternalBriefing(appContext, forceManual = false) }
+            .getOrElse { ex ->
+                val error = BriefingSyncOutcome.Error(
+                    "브리핑 동기화 실패: ${ex.javaClass.simpleName}",
+                    BriefingSyncErrorKind.TRANSIENT
+                )
+                runCatching {
+                    BriefingStore(appContext).recordBriefingSyncFailure(error.message, error.kind)
+                }
+                error
+            }
+        syncAndPost(appContext, forceIfDismissed = false, includeExternalSync = false)
         return outcome
     }
 

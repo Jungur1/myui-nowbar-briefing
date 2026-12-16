@@ -2,8 +2,11 @@ package com.jungur1.todobriefing.domain
 
 import com.jungur1.todobriefing.model.BriefingPayload
 import com.jungur1.todobriefing.model.BriefingSettings
+import com.jungur1.todobriefing.model.BriefingSyncErrorKind
+import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
+import com.jungur1.todobriefing.model.CalendarLoadStatus
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DailyCompletionRecord
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
@@ -978,6 +981,51 @@ object BriefingEngine {
     }
 
     const val STALE_SYNC_HOURS = 3
+
+    /**
+     * 뮤이 브리핑 동기화가 마지막에 실패했으면 홈 화면에 띄울 한 줄, 아니면 null.
+     * 실패는 "최근 갱신"처럼 보이지 않게 마지막 성공 시각을 함께 보여준다.
+     */
+    fun buildSyncErrorLabel(
+        syncSourceMode: BriefingSyncSourceMode,
+        errorKind: BriefingSyncErrorKind?,
+        lastSuccessAtMillis: Long,
+        nowMillis: Long
+    ): String? {
+        if (syncSourceMode == BriefingSyncSourceMode.NONE || errorKind == null) return null
+        val lastSuccess = if (lastSuccessAtMillis <= 0L) {
+            "아직 받은 브리핑 없음"
+        } else {
+            val sameDay = formatTodayDateKey(lastSuccessAtMillis) == formatTodayDateKey(nowMillis)
+            val pattern = if (sameDay) "HH:mm" else "M/d HH:mm"
+            "마지막 성공 " + SimpleDateFormat(pattern, Locale.KOREA).format(Date(lastSuccessAtMillis))
+        }
+        return when (errorKind) {
+            BriefingSyncErrorKind.TRANSIENT -> "브리핑 연결 실패 · $lastSuccess"
+            BriefingSyncErrorKind.AUTH -> "브리핑 인증 오류 · 설정에서 토큰을 확인하세요"
+            BriefingSyncErrorKind.CONFIG -> "브리핑 연동 설정 확인 필요 · 설정을 눌러 고치세요"
+            BriefingSyncErrorKind.FORMAT -> "브리핑 형식 오류 · $lastSuccess"
+        }
+    }
+
+    /** 오늘 일정 섹션 위 한 줄. 캘린더를 못 읽었으면 "일정 없음"이라고 말하지 않는다. */
+    fun buildTodayEventsNarrative(
+        events: List<CalendarEvent>,
+        calendarStatus: CalendarLoadStatus,
+        nowMillis: Long
+    ): String {
+        val upcoming = events.count { it.isAllDay || it.endMillis > nowMillis }
+        if (upcoming > 0) return "오늘 일정이 ${upcoming}개 남았습니다."
+        return when (calendarStatus) {
+            CalendarLoadStatus.OK -> "오늘 남은 일정은 없습니다."
+            CalendarLoadStatus.NO_PERMISSION ->
+                if (events.isEmpty()) "캘린더가 연동되지 않아 일정을 확인하지 못했어요."
+                else "오늘 남은 일정은 없습니다 · 기기 캘린더는 미연동이에요."
+            CalendarLoadStatus.FAILED ->
+                if (events.isEmpty()) "캘린더를 읽지 못해 일정을 확인하지 못했어요."
+                else "오늘 남은 일정은 없습니다 · 기기 캘린더는 읽지 못했어요."
+        }
+    }
 
     /**
      * 날씨 섹션 위 한 줄. 쓸모 있는 말이 없으면 null(줄을 숨긴다).
