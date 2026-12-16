@@ -15,7 +15,7 @@ sealed class TodoServerOutcome {
     data class Success(
         val todos: List<BriefingTodo>,
         val failedIds: Set<String>,
-        val pushed: Int
+        val pushed: Int, val calendar: Boolean = true
     ) : TodoServerOutcome()
 
     data class Error(val message: String, val retryable: Boolean) : TodoServerOutcome()
@@ -50,6 +50,8 @@ object TodoServerClient {
                     put("title", todo.title)
                     put("done", todo.isDone)
                     put("priority", todo.isPriority)
+                    put("list", todo.listName ?: JSONObject.NULL)
+                    put("listColor", todo.listColor)
                     put("routine", todo.isDailyRoutine)
                     put("due", todo.due?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
                     todo.date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
@@ -63,6 +65,7 @@ object TodoServerClient {
         return JSONObject().apply {
             put("today", today)
             put("includeReminders", true)
+            put("calendar", true)
             put("upserts", upserts)
             put("deletes", JSONArray(push.deletes))
         }
@@ -90,7 +93,8 @@ object TodoServerClient {
                         reminder = obj.optJSONArray("reminder")?.let { times ->
                             List(times.length()) { times.optString(it) }
                         }.orEmpty(),
-                        listName = obj.optString("list").takeUnless { obj.isNull("list") }?.trim()?.ifEmpty { null }
+                        listColor = obj.optInt("listColor", -1).takeIf { it in 0..7 },
+                    listName = obj.optString("list").takeUnless { obj.isNull("list") }?.trim()?.ifEmpty { null }
                     )
                 )
             }
@@ -142,8 +146,20 @@ object TodoServerClient {
                 }
                 val bytes = readLimited(conn)
                     ?: return@runCatching TodoServerOutcome.Error("투두 서버 응답이 너무 큽니다.", retryable = false)
-                val (todos, failed) = parseResponse(bytes.toString(Charsets.UTF_8))
-                TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size)
+                val body = bytes.toString(Charsets.UTF_8)
+                val (todos, failed) = parseResponse(body)
+                val calendar = JSONObject(body).optBoolean("calendar")
+                if (calendar) TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size)
+                else {
+                    // Older servers ignore list/date changes and omit future rows.
+                    val received = todos.associateBy { it.id }
+                    val pending = push.upserts.filter { local ->
+                        val remote = received[local.id]
+                        remote == null || (local.date != null && local.date != remote.date) ||
+                            local.listName != remote.listName || local.listColor != null
+                    }
+                    TodoServerOutcome.Success(todos, failed + pending.map { it.id }, push.upserts.size - pending.size, false)
+                }
             } finally {
                 conn.disconnect()
             }

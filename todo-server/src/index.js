@@ -342,16 +342,21 @@ export class TodoRepo {
    * 앱 동기화: 앱에서 바뀐 항목(upserts)과 지운 항목(deletes)을 반영하고,
    * 앱이 오늘 보여 줄 목록(오늘 날짜 + 지난 미완료 + 오늘 완료 + 반복)을 돌려준다.
    */
-  async syncFromApp({ today, includeReminders = false, upserts = [], deletes = [] }, actor) {
+  async syncFromApp({ today, calendar = false, includeReminders = false, upserts = [], deletes = [] }, actor) {
     const day = today && isValidDate(today) ? today : this.today();
     if (!Array.isArray(upserts) || !Array.isArray(deletes)) throw new HttpError(400, "upserts·deletes는 배열이어야 해요.");
     if (upserts.length + deletes.length > MAX_SYNC_ITEMS) throw new HttpError(413, "한 번에 보낼 수 있는 항목 수를 넘었어요.");
     const applied = { upserted: 0, deleted: 0, errors: [] };
+    if (calendar === true) {
+      await this.db.prepare("CREATE TABLE IF NOT EXISTS list_colors (name TEXT PRIMARY KEY, color INTEGER NOT NULL)").run();
+    }
     for (const item of upserts) {
       try {
         const id = cleanId(item?.id);
         const exists = await this.db.prepare("SELECT id FROM todos WHERE id = ? AND deleted = 0").bind(id).first();
         const fields = {
+          date: calendar === true ? item.date : undefined,
+          list: calendar === true ? item.list : undefined,
           title: item.title,
           priority: item.priority,
           routine: item.routine,
@@ -364,6 +369,9 @@ export class TodoRepo {
           await this.update(id, fields, actor);
         } else {
           await this.add({ ...fields, id, date: item.date ?? day, createdAt: item.createdAt }, actor);
+        }
+        if (calendar === true && item.list?.trim() && Number.isInteger(item.listColor) && item.listColor >= 0 && item.listColor < 8) {
+          await this.db.prepare("INSERT OR REPLACE INTO list_colors(name,color) VALUES (?,?)").bind(item.list.trim(), item.listColor).run();
         }
         applied.upserted++;
       } catch (e) {
@@ -381,6 +389,13 @@ export class TodoRepo {
       } catch (e) {
         applied.errors.push({ id: rawId ?? null, error: e.message });
       }
+    }
+    if (calendar === true) {
+      const { results } = await this.db.prepare(
+        "SELECT t.*, c.color FROM todos t LEFT JOIN list_colors c ON t.list=c.name WHERE t.deleted=0 ORDER BY t.created_at"
+      ).all();
+      return { calendar: true, today: day, serverTime: Date.now(), applied,
+        todos: results.map(r => ({ ...rowToTodo(r, day), listColor: r.color })) };
     }
     const { results } = await this.db
       .prepare(

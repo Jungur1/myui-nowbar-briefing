@@ -125,6 +125,18 @@ const del = await call(`/api/todos/${p.data.added.id}`, { method: "DELETE" });
 check(del.status === 200, "DELETE");
 check((await call(`/api/todos/${p.data.added.id}`)).status === 404, "지운 뒤 404");
 
+const reminder = [d(2) + " 08:00"];
+await call("/api/todos/" + a2.id, { method: "PATCH", body: { reminder } });
+const moved = await call("/api/sync", { method: "POST", token: APP, body: {
+  today, calendar: true, upserts: [
+    { id: a2.id, date: d(3), list: tag, listColor: 4 },
+    { id: a3.id, list: tag },
+  ],
+} });
+const future = moved.data.todos.find(t => t.id === a2.id);
+check(future?.date === d(3) && future.reminder?.[0] === reminder[0], "날짜 이동 후 알림 보존");
+check(moved.data.todos.filter(t => t.list === tag && t.listColor === 4).length === 2, "같은 목록 색상 공유");
+
 // 정리: 이번 테스트로 만든 항목 지우기
 for (const id of [a1.id, a2.id, a3.id, appRoutine.id]) await tool("delete_todo", { id });
 

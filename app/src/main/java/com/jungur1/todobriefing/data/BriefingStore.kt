@@ -41,6 +41,7 @@ data class StoredBriefingState(
     val settings: BriefingSettings,
     val syncedSnapshot: SyncedBriefingSnapshot = SyncedBriefingSnapshot(),
     val cachedWeather: WeatherInfo? = null,
+    val allTodos: List<BriefingTodo> = todos,
     val completionHistory: List<DailyCompletionRecord> = emptyList()
 )
 
@@ -116,6 +117,15 @@ class BriefingStore(private val context: Context) {
     suspend fun ensureInitializedAndRollover(nowMillis: Long = System.currentTimeMillis()): StoredBriefingState {
         val today = BriefingEngine.formatTodayDateKey(nowMillis)
         context.briefingDataStore.edit { prefs ->
+            val oldBase = decodeStringMap(prefs[Keys.TODO_SERVER_BASE_JSON].orEmpty())
+            if (oldBase.values.any { it.count { c -> c == '\u0001' } == 4 }) {
+                val upgraded = oldBase.toMutableMap()
+                for (todo in decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())) {
+                    val fp = com.jungur1.todobriefing.domain.TodoServerMerge.fingerprint(todo)
+                    if (oldBase[todo.id] == fp.split('\u0001').take(5).joinToString("\u0001")) upgraded[todo.id] = fp
+                }
+                prefs[Keys.TODO_SERVER_BASE_JSON] = encodeStringMap(upgraded)
+            }
             val initialized = prefs[Keys.INITIALIZED] ?: false
             if (!initialized) {
                 prefs[Keys.INITIALIZED] = true
@@ -151,7 +161,7 @@ class BriefingStore(private val context: Context) {
                         }
                     }
                     prefs[Keys.ACTIVE_DATE] = newDate
-                    prefs[Keys.TODOS_JSON] = encodeTodos(rolledTodos)
+                    prefs[Keys.TODOS_JSON] = encodeTodos(rolledTodos + currentTodos.filter { it.isDone && !it.isDailyRoutine && it.date != null && it.date < today })
                     val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
                     if (snapshot.date.isNotBlank() && snapshot.date != today) {
                         prefs[Keys.SYNCED_SNAPSHOT_JSON] = ""
@@ -172,7 +182,7 @@ class BriefingStore(private val context: Context) {
         title: String,
         isPriority: Boolean = false,
         due: String? = null,
-        isDailyRoutine: Boolean = false
+        isDailyRoutine: Boolean = false, day: String? = null, name: String? = null, color: Int? = null
     ) {
         val clean = title.trim()
         if (clean.isEmpty()) return
@@ -189,15 +199,15 @@ class BriefingStore(private val context: Context) {
                     due = cleanDue,
                     isDailyRoutine = isDailyRoutine,
                     createdAt = System.currentTimeMillis(),
-                    date = today
+                    date = day ?: today, listName = name, listColor = color
                 )
             )
-            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            prefs[Keys.TODOS_JSON] = encodeTodos(list.recolor(name, color))
             syncTodayHistoryInPrefs(prefs, today, list)
         }
     }
 
-    suspend fun addTodosBulk(titles: List<String>) {
+    suspend fun addTodosBulk(titles: List<String>, day: String? = null, name: String? = null, color: Int? = null) {
         if (titles.isEmpty()) return
         val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
@@ -213,12 +223,12 @@ class BriefingStore(private val context: Context) {
                             isDone = false,
                             isPriority = false,
                             createdAt = now + index,
-                            date = today
+                            date = day ?: today, listName = name, listColor = color
                         )
                     )
                 }
             }
-            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            prefs[Keys.TODOS_JSON] = encodeTodos(list.recolor(name, color))
             syncTodayHistoryInPrefs(prefs, today, list)
         }
     }
@@ -314,14 +324,26 @@ class BriefingStore(private val context: Context) {
      * 제목·마감 편집. 연동 할 일의 제목을 바꾸면 옛 제목으로 다시 들어오는 항목이
      * 중복으로 생기지 않도록 옛 제목 키를 툼스톤에 남긴다.
      */
-    suspend fun editTodo(id: String, title: String, due: String?, nowMillis: Long = System.currentTimeMillis()) {
+    private fun List<BriefingTodo>.recolor(name: String?, color: Int?) =
+        map { if (name != null && it.listName == name) it.copy(listColor = color) else it }
+
+    suspend fun moveList(ids: Set<String>, name: String?, color: Int?) {
+        context.briefingDataStore.edit { prefs ->
+            val items = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            prefs[Keys.TODOS_JSON] = encodeTodos(items.map {
+                if (it.id in ids) it.copy(listName = name, listColor = color) else it
+            }.recolor(name, color))
+        }
+    }
+
+    suspend fun editTodo(id: String, title: String, due: String?, day: String, name: String?, color: Int?, nowMillis: Long = System.currentTimeMillis()) {
         val cleanTitle = title.trim()
         if (cleanTitle.isEmpty()) return
         val cleanDue = due?.trim()?.ifEmpty { null }
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
             val target = list.firstOrNull { it.id == id } ?: return@edit
-            val updated = list.map { if (it.id == id) it.copy(title = cleanTitle, due = cleanDue) else it }
+            val updated = list.map { if (it.id == id) it.copy(title = cleanTitle, due = cleanDue, date = day, listName = name, listColor = color) else it }.recolor(name, color)
             prefs[Keys.TODOS_JSON] = encodeTodos(updated)
             syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), updated)
             if (!target.title.trim().equals(cleanTitle, ignoreCase = true)) {
@@ -354,7 +376,7 @@ class BriefingStore(private val context: Context) {
         val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
-            val next = list
+            val next = BriefingEngine.todosForDay(list, today)
                 .filter { !it.isDone }
                 .sortedWith(compareByDescending<BriefingTodo> { it.isPriority }.thenBy { it.createdAt })
                 .firstOrNull()
@@ -634,7 +656,7 @@ class BriefingStore(private val context: Context) {
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
         val completionHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
-        return StoredBriefingState(
+        return StoredBriefingState(allTodos = todos,
             todos = BriefingEngine.todosForDay(todos, BriefingEngine.formatTodayDateKey()),
             settings = settings,
             syncedSnapshot = snapshot,
@@ -706,6 +728,7 @@ class BriefingStore(private val context: Context) {
                 }
                 put("createdAt", todo.createdAt)
                 put("list", todo.listName)
+                    put("listColor", todo.listColor)
                 put("reminder", JSONArray(todo.reminder))
                 if (!todo.date.isNullOrBlank()) {
                     put("date", todo.date)
@@ -739,6 +762,7 @@ class BriefingStore(private val context: Context) {
                             reminder = obj.optJSONArray("reminder")?.let { times ->
                             List(times.length()) { times.optString(it) }
                         }.orEmpty(),
+                        listColor = obj.optInt("listColor", -1).takeIf { it in 0..7 },
                         listName = obj.optString("list").trim().ifEmpty { null }
                         )
                     )

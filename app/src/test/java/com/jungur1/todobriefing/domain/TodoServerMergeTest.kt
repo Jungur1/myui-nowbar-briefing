@@ -100,6 +100,17 @@ class TodoServerMergeTest {
     }
 
     @Test
+    fun calendarChangesAndRemindersSurviveSync() {
+        val original = todo("calendar").copy(date = "2026-12-17", reminder = listOf("2026-12-18 09:00"))
+        for (changed in listOf(original.copy(date = "2026-12-20"), original.copy(listName = "업무"), original.copy(listColor = 3))) {
+            val push = TodoServerMerge.computePush(listOf(changed), baseOf(original), emptySet())
+            assertEquals(listOf(changed), push.upserts)
+            val result = TodoServerMerge.merge(listOf(original), listOf(original), listOf(changed), baseOf(original), emptySet())
+            assertEquals(changed, result.todos.single())
+        }
+    }
+
+    @Test
     fun client_normalizesBaseUrl() {
         assertEquals("https://x.workers.dev", TodoServerClient.normalizeBaseUrl(" https://x.workers.dev/mcp/ "))
         assertEquals("https://x.workers.dev", TodoServerClient.normalizeBaseUrl("https://x.workers.dev/api/sync"))

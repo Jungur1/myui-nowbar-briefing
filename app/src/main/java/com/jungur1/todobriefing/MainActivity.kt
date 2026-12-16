@@ -252,7 +252,11 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             AppScreen.BRIEFING -> BriefingScreen(
-                                todos = stored.todos,
+                                todos = stored.todos, allTodos = stored.allTodos,
+                                onMoveList = { ids, name, color -> lifecycleScope.launch {
+                                    store.moveList(ids, name, color)
+                                    syncNow(forceIfDismissed = false)
+                                } },
                                 events = mergedEvents,
                                 tomorrowEvents = mergedTomorrowEvents,
                                 weather = effectiveWeather,
@@ -317,22 +321,22 @@ class MainActivity : ComponentActivity() {
                                         if (deleted != null) showDeleteUndoSnackbar(deleted)
                                     }
                                 },
-                                onEditTodo = { id, title, due ->
+                                onEditTodo = { id, title, due, day, name, color ->
                                     lifecycleScope.launch {
-                                        store.editTodo(id, title, due)
+                                        store.editTodo(id, title, due, day, name, color)
                                         syncNow(forceIfDismissed = false, includeExternalSync = false)
                                     }
                                 },
-                                onAddTodo = { title, priority, due, isDailyRoutine ->
+                                onAddTodo = { title, priority, due, isDailyRoutine, day, name, color ->
                                     lifecycleScope.launch {
-                                        store.addTodo(title, priority, due, isDailyRoutine)
+                                        store.addTodo(title, priority, due, isDailyRoutine, day, name, color)
                                         syncNow(forceIfDismissed = false)
                                     }
                                 },
-                                onAddBulkTodos = { rawText ->
+                                onAddBulkTodos = { rawText, day, name, color ->
                                     val parsed = BriefingEngine.parseBulkTodos(rawText)
                                     lifecycleScope.launch {
-                                        store.addTodosBulk(parsed)
+                                        store.addTodosBulk(parsed, day, name, color)
                                         syncNow(forceIfDismissed = false)
                                     }
                                 },

@@ -30,7 +30,7 @@ object TodoServerMerge {
         todo.isDone.toString(),
         todo.isPriority.toString(),
         todo.due?.trim().orEmpty(),
-        todo.isDailyRoutine.toString()
+        todo.isDailyRoutine.toString(), todo.date.orEmpty(), todo.listName.orEmpty(), todo.listColor?.toString().orEmpty()
     ).joinToString("\u0001")
 
     fun computePush(
@@ -81,7 +81,7 @@ object TodoServerMerge {
                 isPriority = remote.isPriority,
                 due = remote.due,
                 isDailyRoutine = remote.isDailyRoutine,
-                listName = remote.listName,
+                listName = remote.listName, listColor = remote.listColor,
                 reminder = remote.reminder,
                 date = remote.date ?: item.date
             )

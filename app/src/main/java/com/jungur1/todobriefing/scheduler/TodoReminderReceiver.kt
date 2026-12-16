@@ -57,7 +57,7 @@ class TodoReminderReceiver : BroadcastReceiver() {
                 if (!manager.areNotificationsEnabled()) return@launch
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "할 일 알림", NotificationManager.IMPORTANCE_HIGH))
                 val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-                for (todo in store.getState().todos) {
+                for (todo in store.getState().allTodos) {
                     if (todo.isDone || time !in todo.reminder) continue
                     val note = Notification.Builder(context, CHANNEL)
                         .setSmallIcon(android.R.drawable.ic_popup_reminder)

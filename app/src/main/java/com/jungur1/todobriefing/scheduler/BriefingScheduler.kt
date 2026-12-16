@@ -345,7 +345,11 @@ object BriefingScheduler {
                     val failedNote = if (outcome.failedIds.isEmpty()) "" else " · 못 올린 항목 ${outcome.failedIds.size}건"
                     store.applyTodoServerResult(
                         start = start,
-                        serverTodos = outcome.todos,
+                        serverTodos = if (outcome.calendar) outcome.todos else {
+                            val ids = outcome.todos.mapTo(hashSetOf()) { it.id }
+                            outcome.todos + start.todos.filter { it.id !in ids && it.date != null &&
+                                (it.date > today || (it.isDone && it.date < today)) }
+                        },
                         failedIds = outcome.failedIds,
                         sentPendingDone = push.doneOnly.toSet(),
                         statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 오늘 목록 ${BriefingEngine.todosForDay(outcome.todos, BriefingEngine.formatTodayDateKey()).size}건$failedNote)"
@@ -353,7 +357,7 @@ object BriefingScheduler {
                 }
                 is TodoServerOutcome.Error -> store.recordTodoServerStatus(outcome.message, failed = true)
             }
-            if (outcome is TodoServerOutcome.Success) TodoReminderReceiver.schedule(appContext, store.getState().todos)
+            if (outcome is TodoServerOutcome.Success) TodoReminderReceiver.schedule(appContext, store.getState().allTodos)
             outcome
         }
     }
@@ -397,7 +401,7 @@ object BriefingScheduler {
         if (includeExternalSync) {
             runCatching { syncExternalBriefing(appContext, forceManual = false) }
         }
-        TodoReminderReceiver.schedule(appContext, store.getState().todos)
+        TodoReminderReceiver.schedule(appContext, store.getState().allTodos)
         runCatching { syncTodoServer(appContext) }
 
         val state = store.getState()
