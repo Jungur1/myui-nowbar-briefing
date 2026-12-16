@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { TodoRepo } from "../src/index.js";
 const db = new DatabaseSync(":memory:");
-for (const migration of ["0001_init","0002_reminder"]) db.exec(readFileSync(new URL("../migrations/"+migration+".sql",import.meta.url),"utf8"));
+for (const migration of ["0001_init","0002_reminder","0004_details"]) db.exec(readFileSync(new URL("../migrations/"+migration+".sql",import.meta.url),"utf8"));
 const repo = new TodoRepo({prepare(sql){
   const stmt=db.prepare(sql);
   return {bind(...args){return {
