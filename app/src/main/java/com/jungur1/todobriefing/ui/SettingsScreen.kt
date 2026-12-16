@@ -688,6 +688,28 @@ fun SettingsScreen(
         item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 SectionHeader("앱 업데이트", palette)
+                val ctx = LocalContext.current
+                val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
+                var draft by remember { mutableStateOf("") }
+                var message by remember { mutableStateOf(if (store.configured) "토큰 저장됨" else "익명 조회") }
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it.trim() }, singleLine = true,
+                    label = { Text("GitHub 읽기 전용 토큰 (선택)") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !updaterState.isChecking && draft.isNotBlank(), onClick = {
+                        message = runCatching { store.save(draft); draft = ""; "토큰 저장됨" }
+                            .getOrDefault("토큰 저장 실패")
+                    }) { Text("토큰 저장") }
+                    Button(enabled = !updaterState.isChecking && store.configured, onClick = {
+                        message = runCatching { store.save(""); draft = ""; "익명 조회" }
+                            .getOrDefault("설정 변경 실패")
+                    }) { Text("인증 해제") }
+                }
+                Text("$message · 조회 결과 5분 캐시", color = palette.textSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "현재 설치 버전: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",

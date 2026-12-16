@@ -41,6 +41,7 @@ sealed class InstallLaunchOutcome {
 object GitHubReleaseUpdater {
 
     suspend fun checkLatestRelease(
+        context: Context,
         repo: String,
         currentVersion: String
     ): UpdateCheckOutcome = withContext(Dispatchers.IO) {
@@ -51,7 +52,22 @@ object GitHubReleaseUpdater {
 
         val apiUrl = "https://api.github.com/repos/$normalizedRepo/releases/latest"
         runCatching {
+            val store = ReleaseStore(context)
+            val token = runCatching { store.token() }.getOrElse {
+                return@withContext UpdateCheckOutcome.Error("저장된 토큰을 다시 입력하거나 인증을 해제해 주세요.")
+            }
+            val cache = context.getSharedPreferences("github_update", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            val cached = cache.getString(apiUrl, null)
+            val retry = cache.getLong("retry", 0)
+            if (retry > now) {
+                return@withContext UpdateCheckOutcome.Error("GitHub 요청 제한으로 약 ${(retry - now) / 60000 + 1}분 후 다시 확인해 주세요.")
+            }
+            val fresh = cached != null && isFresh(now, cache.getLong("checked", 0))
             val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                if (token != null) setRequestProperty("Authorization", "Bearer $token")
+                if (cached != null) cache.getString("etag", null)?.let { setRequestProperty("If-None-Match", it) }
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 12_000
@@ -60,21 +76,35 @@ object GitHubReleaseUpdater {
             }
 
             try {
-                val code = conn.responseCode
+                val code = if (fresh) 304 else conn.responseCode
+                if (code == 401) return@withContext UpdateCheckOutcome.Error("GitHub 토큰을 확인하거나 인증을 해제해 주세요.")
+                if (code == 429 || code == 403) {
+                    val seconds = conn.getHeaderField("Retry-After")?.toLongOrNull()
+                    val reset = conn.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
+                    val until = retryTime(now, seconds, reset, conn.getHeaderField("X-RateLimit-Remaining"))
+                    cache.edit().putLong("retry", until.coerceAtLeast(now + 1000)).apply()
+                    return@withContext UpdateCheckOutcome.Error("GitHub 요청 제한 또는 권한 오류입니다. 잠시 후 다시 확인해 주세요.")
+                }
                 if (code == HttpURLConnection.HTTP_NOT_FOUND) {
                     return@withContext UpdateCheckOutcome.NoReleaseYet(
                         "아직 게시된 업데이트가 없습니다."
                     )
                 }
-                if (code !in 200..299) {
+                if (code != 304 && code !in 200..299) {
                     return@withContext UpdateCheckOutcome.Error(
                         "업데이트 서버 오류 (HTTP $code)"
                     )
                 }
 
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                val body = if (code == 304) requireNotNull(cached) else conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
                 val tagName = json.optString("tag_name").trim()
+                require(tagName.isNotBlank())
+                if (!fresh) {
+                    val edit = cache.edit().putLong("checked", now)
+                    if (code != 304) edit.putString(apiUrl, body).putString("etag", conn.getHeaderField("ETag"))
+                    edit.apply()
+                }
                 val cleanVersion = tagName.removePrefix("v").removePrefix("V")
                 val releaseName = json.optString("name").ifBlank { tagName }
                 val notes = json.optString("body").trim()
@@ -121,18 +151,8 @@ object GitHubReleaseUpdater {
             } finally {
                 conn.disconnect()
             }
-        }.getOrElse { ex ->
-            val rawMsg = ex.localizedMessage.orEmpty()
-            val safeMsg = if (rawMsg.isBlank() ||
-                rawMsg.contains("github", ignoreCase = true) ||
-                rawMsg.contains("http", ignoreCase = true) ||
-                rawMsg.contains(normalizedRepo, ignoreCase = true)
-            ) {
-                "네트워크 연결을 확인해 주세요."
-            } else {
-                rawMsg
-            }
-            UpdateCheckOutcome.Error("업데이트 확인 실패: $safeMsg")
+        }.getOrElse {
+            UpdateCheckOutcome.Error("업데이트 확인 실패. 네트워크와 인증 설정을 확인해 주세요.")
         }
     }
 
@@ -216,4 +236,12 @@ object GitHubReleaseUpdater {
             InstallLaunchOutcome.Error("설치 화면 실행 실패: ${ex.localizedMessage ?: ex.javaClass.simpleName}")
         }
     }
+}
+
+internal fun isFresh(now: Long, checked: Long) = now - checked in 0L until 300_000L
+
+internal fun retryTime(now: Long, seconds: Long?, reset: Long?, remaining: String?) = when {
+    seconds != null -> now + seconds * 1000
+    remaining == "0" && reset != null -> reset * 1000
+    else -> now + 60_000
 }

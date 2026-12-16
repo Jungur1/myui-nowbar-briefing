@@ -759,7 +759,7 @@ class MainActivity : ComponentActivity() {
                 isChecking = true,
                 statusMessage = "최신 버전을 확인하는 중..."
             )
-            when (val outcome = GitHubReleaseUpdater.checkLatestRelease(BriefingSettings.DEFAULT_GITHUB_REPO, BuildConfig.VERSION_NAME)) {
+            when (val outcome = GitHubReleaseUpdater.checkLatestRelease(this@MainActivity, BriefingSettings.DEFAULT_GITHUB_REPO, BuildConfig.VERSION_NAME)) {
                 is UpdateCheckOutcome.Success -> {
                     val rel = outcome.release
                     val msg = when {
