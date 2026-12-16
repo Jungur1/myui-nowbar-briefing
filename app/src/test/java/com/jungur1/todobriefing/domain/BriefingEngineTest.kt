@@ -367,5 +367,13 @@ class BriefingEngineTest {
         assertTrue(lightPalettes.none { it.isDark })
         assertEquals(4, lightPalettes.map { it.bgTop }.distinct().size)
         assertEquals(4, lightPalettes.map { it.accent }.distinct().size)
+
+        val morningLight = TimePalettes.forSlot(TimeOfDaySlot.MORNING, forceDark = false)
+        assertTrue(morningLight.bgTop.blue > morningLight.bgTop.red)
+        assertTrue(morningLight.accent.blue > morningLight.accent.red)
+
+        val morningDark = TimePalettes.forSlot(TimeOfDaySlot.MORNING, forceDark = true)
+        assertTrue(morningDark.bgTop.blue > morningDark.bgTop.red)
+        assertTrue(morningDark.accent.blue > morningDark.accent.red)
     }
 }
