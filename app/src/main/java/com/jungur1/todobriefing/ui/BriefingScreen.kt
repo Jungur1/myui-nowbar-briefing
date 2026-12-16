@@ -121,6 +121,7 @@ fun BriefingScreen(
     val haptic = LocalHapticFeedback.current
     var showAddSheet by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var todoExpanded by remember { mutableStateOf(false) }
 
     val nowMillis = System.currentTimeMillis()
     val dateLabel = remember(nowMillis) {
@@ -500,6 +501,8 @@ fun BriefingScreen(
                 HomeSection.TODOS -> {
                     todoSectionItems(
                         todos = todos,
+                        expanded = todoExpanded,
+                        onToggleExpanded = { todoExpanded = !todoExpanded },
                         completedCount = completedCount,
                         compact = settings.compactTodoLayout,
                         palette = palette,
@@ -615,6 +618,8 @@ fun BriefingScreen(
 
 private fun LazyListScope.todoSectionItems(
     todos: List<BriefingTodo>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     completedCount: Int,
     compact: Boolean,
     palette: TimeGlassPalette,
@@ -693,7 +698,9 @@ private fun LazyListScope.todoSectionItems(
             }
         }
 
-        items(todos, key = { it.id }) { todo ->
+        val sortedTodos = todos.sortedBy { it.isDone }
+        val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
+        items(visibleTodos, key = { it.id }) { todo ->
             GlassCard(
                 palette = palette,
                 reduceTransparency = reduceTransparency,
@@ -756,6 +763,17 @@ private fun LazyListScope.todoSectionItems(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
+            }
+        }
+        if (todos.size > 5) {
+            item(key = "todo_more") {
+                FilledTonalButton(
+                    onClick = onToggleExpanded,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(if (expanded) "접기" else "할 일 모두 보기")
                 }
             }
         }
