@@ -59,6 +59,14 @@ object BriefingEngine {
      * - 보조 문구(subtext)는 할 일·일정 현황을 담담하게 알려 준다.
      * - 비 예보가 있으면 [TimeBriefingCopy.umbrellaLine]에 우산 안내를 넣는다.
      */
+    /** 날짜 기준으로 문구를 골라 한 주 동안 같은 멘트가 겹치지 않게 한다. */
+    fun pickDailyPhrase(phrases: List<String>, nowMillis: Long = System.currentTimeMillis()): String {
+        if (phrases.isEmpty()) return ""
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val seed = cal.get(Calendar.DAY_OF_YEAR) + cal.get(Calendar.YEAR) * 366
+        return phrases[seed % phrases.size]
+    }
+
     fun buildTimeBasedBriefingMessage(
         slot: TimeOfDaySlot,
         todos: List<BriefingTodo>,
@@ -98,10 +106,39 @@ object BriefingEngine {
             else -> slot.greeting
         }
         val subline = when {
-            weather?.isRainExpected() == true || weather?.isSnowExpected() == true ->
-                "잊지 말고 우산을 챙기세요."
-            remaining > 0 -> "오늘 할 일이 ${remaining}개 남았습니다."
-            total > 0 -> "오늘 할 일을 모두 마쳤습니다."
+            weather?.isRainExpected() == true || weather?.isSnowExpected() == true -> pickDailyPhrase(
+                listOf(
+                    "잊지 말고 우산을 챙기세요.",
+                    "나갈 때 우산 하나면 마음이 편해요.",
+                    "젖지 않게 우산부터 챙겨요.",
+                    "오늘은 우산이 필수예요.",
+                    "비 맞지 않게 미리 준비해요.",
+                    "우산 챙기는 거, 지금이 딱 좋아요.",
+                    "하늘이 심술궂으니 우산을 들어요."
+                )
+            )
+            remaining > 0 -> pickDailyPhrase(
+                listOf(
+                    "오늘 할 일이 ${remaining}개 남았습니다.",
+                    "남은 할 일 ${remaining}개, 하나씩 가볼까요.",
+                    "오늘 몫은 ${remaining}개예요.",
+                    "${remaining}개만 하면 오늘은 끝이에요.",
+                    "차근차근 ${remaining}개를 비워봐요.",
+                    "오늘의 체크리스트, ${remaining}개 남았어요.",
+                    "남은 ${remaining}개가 오늘을 기다려요."
+                )
+            )
+            total > 0 -> pickDailyPhrase(
+                listOf(
+                    "오늘 할 일을 모두 마쳤습니다.",
+                    "전부 끝냈어요. 수고했어요.",
+                    "오늘 몫은 완벽하게 비웠어요.",
+                    "체크리스트가 깨끗해요.",
+                    "다 했으니 이제 쉬어도 돼요.",
+                    "오늘도 해냈네요.",
+                    "남은 건 휴식뿐이에요."
+                )
+            )
             else -> parts.joinToString(" · ")
         }
         return TimeBriefingCopy(
