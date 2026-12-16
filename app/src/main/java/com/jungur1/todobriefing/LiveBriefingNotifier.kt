@@ -62,9 +62,9 @@ object LiveBriefingNotifier {
     private fun segmentColorsFor(slot: TimeOfDaySlot): Triple<Int, Int, Int> {
         return when (slot) {
             TimeOfDaySlot.DAWN -> Triple(
-                0xFF14B8A6.toInt(),
-                0xFF0F766E.toInt(),
-                0xFF6366F1.toInt()
+                0xFF818CF8.toInt(),
+                0xFF6366F1.toInt(),
+                0xFF4338CA.toInt()
             )
             TimeOfDaySlot.MORNING -> Triple(
                 0xFF3B82F6.toInt(),
@@ -72,24 +72,24 @@ object LiveBriefingNotifier {
                 0xFF93C5FD.toInt()
             )
             TimeOfDaySlot.LUNCH -> Triple(
-                0xFFF59E0B.toInt(),
-                0xFFFB923C.toInt(),
-                0xFFFBBF24.toInt()
+                0xFF34D399.toInt(),
+                0xFF2DD4BF.toInt(),
+                0xFF14B8A6.toInt()
             )
             TimeOfDaySlot.AFTERNOON -> Triple(
-                0xFF0EA5E9.toInt(),
-                0xFF2563EB.toInt(),
-                0xFF06B6D4.toInt()
+                0xFF7DD3FC.toInt(),
+                0xFF38BDF8.toInt(),
+                0xFF0EA5E9.toInt()
             )
             TimeOfDaySlot.EVENING -> Triple(
-                0xFFEC4899.toInt(),
-                0xFF8B5CF6.toInt(),
-                0xFF6366F1.toInt()
+                0xFFC4B5FD.toInt(),
+                0xFFA78BFA.toInt(),
+                0xFF8B5CF6.toInt()
             )
             TimeOfDaySlot.NIGHT -> Triple(
-                0xFF6366F1.toInt(),
-                0xFF4F46E5.toInt(),
-                0xFF38BDF8.toInt()
+                0xFF93C5FD.toInt(),
+                0xFF60A5FA.toInt(),
+                0xFF64748B.toInt()
             )
         }
     }

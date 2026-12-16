@@ -391,5 +391,19 @@ class BriefingEngineTest {
         val morningDark = TimePalettes.forSlot(TimeOfDaySlot.MORNING, forceDark = true)
         assertTrue(morningDark.bgTop.blue > morningDark.bgTop.red)
         assertTrue(morningDark.accent.blue > morningDark.accent.red)
+
+        // 시안: 새벽 인디고 · 점심 틸 · 저녁 바이올렛 · 밤 라이트블루 accent
+        for (dark in listOf(false, true)) {
+            val dawn = TimePalettes.forSlot(TimeOfDaySlot.DAWN, forceDark = dark).accent
+            assertTrue(dawn.blue > dawn.green && dawn.red > dawn.green * 0.5f)
+            val lunch = TimePalettes.forSlot(TimeOfDaySlot.LUNCH, forceDark = dark).accent
+            assertTrue(lunch.green > lunch.red && lunch.green > lunch.blue * 0.9f)
+            val evening = TimePalettes.forSlot(TimeOfDaySlot.EVENING, forceDark = dark).accent
+            assertTrue(evening.blue > evening.green && evening.red > evening.green)
+            val night = TimePalettes.forSlot(TimeOfDaySlot.NIGHT, forceDark = dark).accent
+            assertTrue(night.blue > night.red && night.blue > night.green)
+        }
+        val nightDarkBg = TimePalettes.forSlot(TimeOfDaySlot.NIGHT, forceDark = true).bgTop
+        assertTrue(nightDarkBg.red < 0.1f && nightDarkBg.blue < 0.2f)
     }
 }
