@@ -163,7 +163,13 @@ class MainActivity : ComponentActivity() {
 
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             val timeSlot = BriefingEngine.resolveTimeOfDaySlot(hour)
-            val palette = remember(timeSlot) { TimePalettes.forSlot(timeSlot) }
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val forceDark = when (stored.settings.themeMode) {
+                com.jungur1.todobriefing.model.ThemeMode.SYSTEM -> systemDark
+                com.jungur1.todobriefing.model.ThemeMode.LIGHT -> false
+                com.jungur1.todobriefing.model.ThemeMode.DARK -> true
+            }
+            val palette = remember(timeSlot, forceDark) { TimePalettes.forSlot(timeSlot, forceDark) }
 
             val powerManager = remember { getSystemService(PowerManager::class.java) }
             val isPowerSaveMode = powerManager?.isPowerSaveMode == true

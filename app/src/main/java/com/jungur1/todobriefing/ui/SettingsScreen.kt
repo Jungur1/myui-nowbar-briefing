@@ -41,6 +41,7 @@ import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
+import com.jungur1.todobriefing.model.ThemeMode
 import com.jungur1.todobriefing.ui.components.GlassCard
 import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 import com.jungur1.todobriefing.updater.ReleaseInfo
@@ -369,6 +370,24 @@ fun SettingsScreen(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text("잠금화면 알림 표시 설정 열기")
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "테마",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
+                            label = { Text(mode.label, fontSize = 12.sp) }
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))

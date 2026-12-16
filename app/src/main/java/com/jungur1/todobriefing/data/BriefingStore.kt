@@ -19,6 +19,7 @@ import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DisplayWindowPolicy
 import com.jungur1.todobriefing.model.HomeSection
 import com.jungur1.todobriefing.model.ParsedBriefing
+import com.jungur1.todobriefing.model.ThemeMode
 import com.jungur1.todobriefing.model.SyncedBriefingSnapshot
 import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.model.WeatherRegion
@@ -76,6 +77,7 @@ class BriefingStore(private val context: Context) {
         val MORNING_ALARM_HOUR = intPreferencesKey("morning_alarm_hour")
         val MORNING_ALARM_MINUTE = intPreferencesKey("morning_alarm_minute")
         val MORNING_ALARM_PLAY_SOUND = booleanPreferencesKey("morning_alarm_play_sound")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
     }
 
@@ -232,6 +234,7 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.COMPACT_TODO_LAYOUT] = next.compactTodoLayout
             prefs[Keys.HOME_SECTION_ORDER] = HomeSection.normalizeOrder(next.homeSectionOrder).joinToString(",") { it.name }
             prefs[Keys.WEATHER_REGION] = next.weatherRegion.name
+            prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.MORNING_ALARM_ENABLED] = next.morningAlarmEnabled
             prefs[Keys.MORNING_ALARM_HOUR] = next.morningAlarmHour.coerceIn(0, 23)
             prefs[Keys.MORNING_ALARM_MINUTE] = next.morningAlarmMinute.coerceIn(0, 59)
@@ -346,7 +349,8 @@ class BriefingStore(private val context: Context) {
             morningAlarmEnabled = prefs[Keys.MORNING_ALARM_ENABLED] ?: false,
             morningAlarmHour = (prefs[Keys.MORNING_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             morningAlarmMinute = (prefs[Keys.MORNING_ALARM_MINUTE] ?: 30).coerceIn(0, 59),
-            morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true
+            morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true,
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
         )
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())

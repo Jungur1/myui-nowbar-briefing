@@ -26,8 +26,8 @@ data class TimeGlassPalette(
 
 object TimePalettes {
 
-    fun forSlot(slot: TimeOfDaySlot): TimeGlassPalette {
-        return when (slot) {
+    fun forSlot(slot: TimeOfDaySlot, forceDark: Boolean? = null): TimeGlassPalette {
+        val base = when (slot) {
             TimeOfDaySlot.MORNING -> TimeGlassPalette(
                 slot = slot,
                 isDark = false,
@@ -109,5 +109,8 @@ object TimePalettes {
                 danger = Color(0xFFF87171)
             )
         }
+        if (forceDark == null || forceDark == base.isDark) return base
+        // 다크 강제: 밤 팔레트, 라이트 강제: 낮 팔레트로 전환
+        return if (forceDark) forSlot(TimeOfDaySlot.NIGHT) else forSlot(TimeOfDaySlot.AFTERNOON)
     }
 }

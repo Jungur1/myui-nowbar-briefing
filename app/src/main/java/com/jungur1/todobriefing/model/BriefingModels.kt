@@ -143,6 +143,12 @@ data class TimeBriefingCopy(
     val umbrellaLine: String? = null
 )
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("시스템"),
+    LIGHT("라이트"),
+    DARK("다크")
+}
+
 enum class BriefingAuthMode(val label: String) {
     NONE("인증 없음"),
     BEARER_TOKEN("Bearer 토큰"),
@@ -179,7 +185,8 @@ data class BriefingSettings(
     val morningAlarmEnabled: Boolean = false,
     val morningAlarmHour: Int = 7,
     val morningAlarmMinute: Int = 30,
-    val morningAlarmPlaySound: Boolean = true
+    val morningAlarmPlaySound: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM
 ) {
     companion object {
         const val DEFAULT_GITHUB_REPO = "Jungur1/myui-nowbar-briefing"
