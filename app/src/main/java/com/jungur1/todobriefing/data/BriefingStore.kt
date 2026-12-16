@@ -88,6 +88,13 @@ class BriefingStore(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
         val TODO_TOMBSTONES_JSON = stringPreferencesKey("todo_tombstones_json")
+        val TODO_SERVER_ENABLED = booleanPreferencesKey("todo_server_enabled")
+        val TODO_SERVER_URL = stringPreferencesKey("todo_server_url")
+        val TODO_SERVER_BASE_JSON = stringPreferencesKey("todo_server_base_json")
+        val TODO_SERVER_PENDING_DONE_JSON = stringPreferencesKey("todo_server_pending_done_json")
+        val LAST_TODO_SERVER_SYNC_AT = longPreferencesKey("last_todo_server_sync_at")
+        val LAST_TODO_SERVER_SYNC_STATUS = stringPreferencesKey("last_todo_server_sync_status")
+        val LAST_TODO_SERVER_SYNC_FAILED = booleanPreferencesKey("last_todo_server_sync_failed")
     }
 
     companion object {
@@ -133,6 +140,16 @@ class BriefingStore(private val context: Context) {
                         todayDate = today,
                         todos = currentTodos
                     )
+                    if (prefs[Keys.TODO_SERVER_ENABLED] == true) {
+                        // 하루가 넘어가며 빠진 완료 항목: 아직 서버에 완료로 못 올렸을 수 있으니 다음 동기화 때 완료로 알린다.
+                        val keptIds = rolledTodos.mapTo(HashSet()) { it.id }
+                        val dropped = currentTodos.filter { it.isDone && it.id !in keptIds }.map { it.id }
+                        if (dropped.isNotEmpty()) {
+                            val pending = decodeStringSet(prefs[Keys.TODO_SERVER_PENDING_DONE_JSON].orEmpty())
+                            pending.addAll(dropped)
+                            prefs[Keys.TODO_SERVER_PENDING_DONE_JSON] = encodeStringSet(pending.toList().takeLast(300).toSet())
+                        }
+                    }
                     prefs[Keys.ACTIVE_DATE] = newDate
                     prefs[Keys.TODOS_JSON] = encodeTodos(rolledTodos)
                     val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
@@ -171,7 +188,8 @@ class BriefingStore(private val context: Context) {
                     isPriority = isPriority,
                     due = cleanDue,
                     isDailyRoutine = isDailyRoutine,
-                    createdAt = System.currentTimeMillis()
+                    createdAt = System.currentTimeMillis(),
+                    date = today
                 )
             )
             prefs[Keys.TODOS_JSON] = encodeTodos(list)
@@ -194,7 +212,8 @@ class BriefingStore(private val context: Context) {
                             title = clean,
                             isDone = false,
                             isPriority = false,
-                            createdAt = now + index
+                            createdAt = now + index,
+                            date = today
                         )
                     )
                 }
@@ -401,6 +420,8 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.MORNING_ALARM_HOUR] = next.morningAlarmHour.coerceIn(0, 23)
             prefs[Keys.MORNING_ALARM_MINUTE] = next.morningAlarmMinute.coerceIn(0, 59)
             prefs[Keys.MORNING_ALARM_PLAY_SOUND] = next.morningAlarmPlaySound
+            prefs[Keys.TODO_SERVER_ENABLED] = next.todoServerEnabled
+            prefs[Keys.TODO_SERVER_URL] = next.todoServerUrl.trim()
         }
     }
 
@@ -465,6 +486,75 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.SYNCED_SNAPSHOT_JSON] = ""
             prefs[Keys.LAST_BRIEFING_SYNC_STATUS] = "연동된 브리핑 데이터를 초기화했습니다."
             prefs[Keys.LAST_BRIEFING_SYNC_ERROR_KIND] = ""
+        }
+    }
+
+    /** 전용 투두 서버 동기화 직전에 읽는 앱 쪽 상태. */
+    data class TodoServerLocalState(
+        val todos: List<BriefingTodo>,
+        val base: Map<String, String>,
+        val tombstoneKeys: Set<String>,
+        val pendingDoneIds: Set<String>,
+        val activeDate: String
+    )
+
+    suspend fun readTodoServerLocalState(): TodoServerLocalState {
+        val prefs = context.briefingDataStore.data.first()
+        return TodoServerLocalState(
+            todos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()),
+            base = decodeStringMap(prefs[Keys.TODO_SERVER_BASE_JSON].orEmpty()),
+            tombstoneKeys = decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()).keys,
+            pendingDoneIds = decodeStringSet(prefs[Keys.TODO_SERVER_PENDING_DONE_JSON].orEmpty()),
+            activeDate = prefs[Keys.ACTIVE_DATE].orEmpty()
+        )
+    }
+
+    /**
+     * 서버 응답을 반영한다. 요청 중에 사용자가 바꾼 항목은 [TodoServerMerge.merge]가 앱 쪽을 남긴다.
+     */
+    suspend fun applyTodoServerResult(
+        start: TodoServerLocalState,
+        serverTodos: List<BriefingTodo>,
+        failedIds: Set<String>,
+        sentPendingDone: Set<String>,
+        statusMessage: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        context.briefingDataStore.edit { prefs ->
+            val nowTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val tombstones = decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty())
+            val merged = com.jungur1.todobriefing.domain.TodoServerMerge.merge(
+                start = start.todos,
+                now = nowTodos,
+                server = serverTodos,
+                baseOld = start.base,
+                tombstoneKeys = tombstones.keys,
+                failedIds = failedIds
+            )
+            prefs[Keys.TODOS_JSON] = encodeTodos(merged.todos)
+            prefs[Keys.TODO_SERVER_BASE_JSON] = encodeStringMap(merged.base)
+            val pending = decodeStringSet(prefs[Keys.TODO_SERVER_PENDING_DONE_JSON].orEmpty())
+            pending.removeAll(sentPendingDone) // 완료 알림은 한 번만 시도한다(서버에 없는 항목이면 그냥 버림)
+            prefs[Keys.TODO_SERVER_PENDING_DONE_JSON] = encodeStringSet(pending)
+            syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), merged.todos)
+            prefs[Keys.LAST_TODO_SERVER_SYNC_AT] = nowMillis
+            prefs[Keys.LAST_TODO_SERVER_SYNC_STATUS] = statusMessage
+            prefs[Keys.LAST_TODO_SERVER_SYNC_FAILED] = false
+        }
+    }
+
+    suspend fun recordTodoServerStatus(message: String, failed: Boolean) {
+        context.briefingDataStore.edit { prefs ->
+            prefs[Keys.LAST_TODO_SERVER_SYNC_STATUS] = message
+            prefs[Keys.LAST_TODO_SERVER_SYNC_FAILED] = failed
+        }
+    }
+
+    /** 다른 서버로 바꾸거나 연동을 끌 때: 맞춘 기록을 지워 다음 연결 때 앱 할 일을 새로 올린다. */
+    suspend fun resetTodoServerBase() {
+        context.briefingDataStore.edit { prefs ->
+            prefs[Keys.TODO_SERVER_BASE_JSON] = ""
+            prefs[Keys.TODO_SERVER_PENDING_DONE_JSON] = ""
         }
     }
 
@@ -534,7 +624,12 @@ class BriefingStore(private val context: Context) {
             morningAlarmHour = (prefs[Keys.MORNING_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             morningAlarmMinute = (prefs[Keys.MORNING_ALARM_MINUTE] ?: 30).coerceIn(0, 59),
             morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true,
-            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
+            todoServerEnabled = prefs[Keys.TODO_SERVER_ENABLED] ?: false,
+            todoServerUrl = prefs[Keys.TODO_SERVER_URL].orEmpty(),
+            lastTodoServerSyncAt = prefs[Keys.LAST_TODO_SERVER_SYNC_AT] ?: 0L,
+            lastTodoServerSyncStatus = prefs[Keys.LAST_TODO_SERVER_SYNC_STATUS].orEmpty(),
+            lastTodoServerSyncFailed = prefs[Keys.LAST_TODO_SERVER_SYNC_FAILED] ?: false
         )
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
@@ -610,6 +705,9 @@ class BriefingStore(private val context: Context) {
                     put("isDailyRoutine", true)
                 }
                 put("createdAt", todo.createdAt)
+                if (!todo.date.isNullOrBlank()) {
+                    put("date", todo.date)
+                }
             }
             array.put(obj)
         }
@@ -634,12 +732,34 @@ class BriefingStore(private val context: Context) {
                             isPriority = obj.optBoolean("isPriority", false),
                             due = obj.optString("due").trim().ifEmpty { null },
                             isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                            date = obj.optString("date").trim().ifEmpty { null }
                         )
                     )
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringMap(map: Map<String, String>): String =
+        JSONObject().apply { map.forEach { (k, v) -> put(k, v) } }.toString()
+
+    private fun decodeStringMap(json: String): Map<String, String> {
+        if (json.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(json)
+            buildMap { obj.keys().forEach { key -> put(key, obj.optString(key)) } }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeStringSet(set: Set<String>): String = JSONArray(set.toList()).toString()
+
+    private fun decodeStringSet(json: String): MutableSet<String> {
+        if (json.isBlank()) return mutableSetOf()
+        return runCatching {
+            val array = JSONArray(json)
+            (0 until array.length()).mapNotNullTo(mutableSetOf()) { i -> array.optString(i).takeIf { it.isNotBlank() } }
+        }.getOrDefault(mutableSetOf())
     }
 
     private fun encodeCompletionHistory(records: List<DailyCompletionRecord>): String {

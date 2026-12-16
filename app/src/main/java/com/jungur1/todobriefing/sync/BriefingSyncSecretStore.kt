@@ -38,7 +38,22 @@ class BriefingSyncSecretStore(context: Context) {
     }
 
     fun clearSecrets() {
-        prefs.edit().clear().apply()
+        prefs.edit()
+            .remove(KEY_BEARER_TOKEN)
+            .remove(KEY_CF_CLIENT_ID)
+            .remove(KEY_CF_CLIENT_SECRET)
+            .apply()
+    }
+
+    /** 전용 투두 서버 토큰(브리핑 피드 토큰과 따로 보관). */
+    fun getTodoServerToken(): String = prefs.getString(KEY_TODO_SERVER_TOKEN, "").orEmpty()
+
+    fun saveTodoServerToken(token: String) {
+        prefs.edit().putString(KEY_TODO_SERVER_TOKEN, token.trim()).apply()
+    }
+
+    fun clearTodoServerToken() {
+        prefs.edit().remove(KEY_TODO_SERVER_TOKEN).apply()
     }
 
     companion object {
@@ -46,5 +61,6 @@ class BriefingSyncSecretStore(context: Context) {
         private const val KEY_BEARER_TOKEN = "bearer_token"
         private const val KEY_CF_CLIENT_ID = "cf_access_client_id"
         private const val KEY_CF_CLIENT_SECRET = "cf_access_client_secret"
+        private const val KEY_TODO_SERVER_TOKEN = "todo_server_token"
     }
 }

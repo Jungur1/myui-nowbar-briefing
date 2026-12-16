@@ -54,6 +54,8 @@ import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.CalendarLoadStatus
 import com.jungur1.todobriefing.scheduler.BriefingScheduler
 import com.jungur1.todobriefing.sync.BriefingSyncOutcome
+import com.jungur1.todobriefing.sync.TodoServerClient
+import com.jungur1.todobriefing.sync.TodoServerOutcome
 import com.jungur1.todobriefing.sync.BriefingSyncSecretStore
 import com.jungur1.todobriefing.ui.AppScreen
 import com.jungur1.todobriefing.ui.BriefingScreen
@@ -448,6 +450,21 @@ class MainActivity : ComponentActivity() {
                                 onSyncBriefingNow = {
                                     syncExternalBriefingNow()
                                 },
+                                onSaveTodoServer = { url, token ->
+                                    saveTodoServerAndSync(url, token)
+                                },
+                                onSyncTodoServerNow = {
+                                    syncTodoServerNow()
+                                },
+                                onDisableTodoServer = {
+                                    lifecycleScope.launch {
+                                        secretStore.clearTodoServerToken()
+                                        store.updateSettings { it.copy(todoServerEnabled = false) }
+                                        store.resetTodoServerBase()
+                                        store.recordTodoServerStatus("투두 서버 연동을 껐습니다. 앱 할 일은 그대로 남아 있습니다.", failed = false)
+                                        refreshSecretUiState()
+                                    }
+                                },
                                 onClearSyncedBriefing = {
                                     lifecycleScope.launch {
                                         store.clearSyncedBriefing()
@@ -667,8 +684,47 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun saveTodoServerAndSync(url: String, token: String) {
+        val clean = TodoServerClient.normalizeBaseUrl(url)
+        if (!clean.startsWith("https://", ignoreCase = true)) {
+            Toast.makeText(this, "투두 서버 주소는 https://로 시작해야 합니다.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (token.isBlank()) {
+            Toast.makeText(this, "앱 토큰을 입력해 주세요.", Toast.LENGTH_LONG).show()
+            return
+        }
+        lifecycleScope.launch {
+            val previous = store.getState().settings
+            if (previous.todoServerUrl.isNotBlank() && TodoServerClient.normalizeBaseUrl(previous.todoServerUrl) != clean) {
+                // 다른 서버로 바꾸면 맞춘 기록을 지워 앱 할 일을 새 서버에 다시 올린다.
+                store.resetTodoServerBase()
+            }
+            secretStore.saveTodoServerToken(token)
+            store.updateSettings { it.copy(todoServerEnabled = true, todoServerUrl = clean) }
+            refreshSecretUiState()
+            syncTodoServerNow()
+        }
+    }
+
+    private fun syncTodoServerNow() {
+        lifecycleScope.launch {
+            briefingSyncUiState = briefingSyncUiState.copy(isTodoServerSyncing = true)
+            val outcome = BriefingScheduler.syncTodoServer(applicationContext, manual = true)
+            briefingSyncUiState = briefingSyncUiState.copy(isTodoServerSyncing = false)
+            BriefingScheduler.syncAndPost(applicationContext, forceIfDismissed = false, includeExternalSync = false)
+            val message = when (outcome) {
+                is TodoServerOutcome.Success -> "투두 서버와 맞췄습니다. 오늘 목록 ${outcome.todos.size}건"
+                is TodoServerOutcome.Error -> outcome.message
+                null -> "투두 서버 연동이 꺼져 있습니다."
+            }
+            Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun refreshSecretUiState() {
         briefingSyncUiState = briefingSyncUiState.copy(
+            todoServerTokenPreview = secretStore.getTodoServerToken(),
             hasSavedSecrets = secretStore.hasAnySecret(),
             bearerTokenPreview = secretStore.getBearerToken(),
             cfClientIdPreview = secretStore.getCfAccessClientId(),

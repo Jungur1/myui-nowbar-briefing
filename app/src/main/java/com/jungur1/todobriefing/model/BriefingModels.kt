@@ -9,7 +9,9 @@ data class BriefingTodo(
     val isPriority: Boolean = false,
     val due: String? = null,
     val isDailyRoutine: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** 할 일을 하는 날(YYYY-MM-DD). 전용 투두 서버와 맞출 때 쓴다. 옛 데이터는 null. */
+    val date: String? = null
 )
 
 data class DailyCompletionRecord(
@@ -242,7 +244,14 @@ data class BriefingSettings(
     val morningAlarmHour: Int = 7,
     val morningAlarmMinute: Int = 30,
     val morningAlarmPlaySound: Boolean = true,
-    val themeMode: ThemeMode = ThemeMode.SYSTEM
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** 전용 투두 서버(뮤이·요이가 MCP로 같이 쓰는 할 일 저장소) 동기화 */
+    val todoServerEnabled: Boolean = false,
+    val todoServerUrl: String = "",
+    val lastTodoServerSyncAt: Long = 0L,
+    val lastTodoServerSyncStatus: String = "",
+    /** 마지막 시도가 실패했는지(성공하면 false) */
+    val lastTodoServerSyncFailed: Boolean = false
 ) {
     companion object {
         const val DEFAULT_GITHUB_REPO = "Jungur1/myui-nowbar-briefing"

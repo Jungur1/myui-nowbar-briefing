@@ -63,7 +63,9 @@ data class BriefingSyncUiState(
     val hasSavedSecrets: Boolean = false,
     val bearerTokenPreview: String = "",
     val cfClientIdPreview: String = "",
-    val cfClientSecretPreview: String = ""
+    val cfClientSecretPreview: String = "",
+    val isTodoServerSyncing: Boolean = false,
+    val todoServerTokenPreview: String = ""
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -87,6 +89,9 @@ fun SettingsScreen(
     onPickBriefingDocument: () -> Unit,
     onSyncBriefingNow: () -> Unit,
     onClearSyncedBriefing: () -> Unit,
+    onSaveTodoServer: (url: String, token: String) -> Unit,
+    onSyncTodoServerNow: () -> Unit,
+    onDisableTodoServer: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onCheckUpdate: () -> Unit,
     onDownloadAndInstallUpdate: (ReleaseInfo) -> Unit,
@@ -105,6 +110,10 @@ fun SettingsScreen(
     }
     var cfClientSecretInput by remember(briefingSyncState.cfClientSecretPreview) {
         mutableStateOf(briefingSyncState.cfClientSecretPreview)
+    }
+    var todoServerUrlInput by remember(settings.todoServerUrl) { mutableStateOf(settings.todoServerUrl) }
+    var todoServerTokenInput by remember(briefingSyncState.todoServerTokenPreview) {
+        mutableStateOf(briefingSyncState.todoServerTokenPreview)
     }
 
     LazyColumn(
@@ -639,6 +648,89 @@ fun SettingsScreen(
                     ) {
                         Text("연동된 브리핑 데이터 초기화", fontSize = 12.sp)
                     }
+                }
+            }
+        }
+
+        // 2-1. 전용 투두 서버 (뮤이·요이가 MCP로 같이 읽고 쓰는 할 일)
+        item {
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                SectionHeader("전용 투두 서버", palette)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "앱 할 일을 개인 투두 서버와 맞춥니다. 뮤이·요이가 MCP로 넣은 할 일이 여기 뜨고, 앱에서 체크·편집·삭제한 내용이 서버에도 반영됩니다. 앱을 열 때와 할 일을 바꿀 때, 15분마다 맞춥니다.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = todoServerUrlInput,
+                    onValueChange = { todoServerUrlInput = it },
+                    label = { Text("투두 서버 주소 (https:// 전용)") },
+                    placeholder = { Text("https://todo-mcp.example.workers.dev") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = todoServerTokenInput,
+                    onValueChange = { todoServerTokenInput = it },
+                    label = { Text("앱 토큰 (이 기기 비공개 저장소에만 보관)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onSaveTodoServer(todoServerUrlInput.trim(), todoServerTokenInput.trim()) },
+                        enabled = !briefingSyncState.isTodoServerSyncing,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            when {
+                                briefingSyncState.isTodoServerSyncing -> "동기화 중..."
+                                settings.todoServerEnabled -> "저장 및 지금 동기화"
+                                else -> "연결하고 동기화"
+                            }
+                        )
+                    }
+                    if (settings.todoServerEnabled) {
+                        OutlinedButton(
+                            onClick = onSyncTodoServerNow,
+                            enabled = !briefingSyncState.isTodoServerSyncing,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("지금 동기화", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                todoServerTokenInput = ""
+                                onDisableTodoServer()
+                            },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("연동 끄기", fontSize = 12.sp)
+                        }
+                    }
+                }
+                if (settings.lastTodoServerSyncStatus.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val fmt = SimpleDateFormat("M/d HH:mm", Locale.KOREA)
+                    val lastOk = if (settings.lastTodoServerSyncAt > 0L) {
+                        "\n마지막 성공: ${fmt.format(Date(settings.lastTodoServerSyncAt))}"
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = settings.lastTodoServerSyncStatus + lastOk,
+                        color = if (settings.lastTodoServerSyncFailed) palette.danger else palette.textPrimary,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }

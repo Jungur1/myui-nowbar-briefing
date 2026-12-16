@@ -1,0 +1,14 @@
+name = "todo-mcp"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+# 배포 전 1회: npx wrangler d1 create todo-mcp → 나온 database_id를 아래에 적는다.
+[[d1_databases]]
+binding = "DB"
+database_name = "todo-mcp"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+TIME_ZONE = "Asia/Seoul"
+# 비밀값 TOKENS 는 `npx wrangler secret put TOKENS` 로 넣는다. 형식: {"<토큰>":"뮤이","<토큰>":"요이","<토큰>":"앱"}

@@ -27,6 +27,11 @@ import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.sync.BriefingSyncOutcome
 import com.jungur1.todobriefing.sync.BriefingSyncSecretStore
 import com.jungur1.todobriefing.sync.MyuiBriefingSyncClient
+import com.jungur1.todobriefing.sync.TodoServerClient
+import com.jungur1.todobriefing.sync.TodoServerOutcome
+import com.jungur1.todobriefing.domain.TodoServerMerge
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.jungur1.todobriefing.widget.TodoBriefingWidgetUpdater
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
@@ -316,6 +321,45 @@ object BriefingScheduler {
     }
 
     /**
+     * 전용 투두 서버와 할 일을 맞춘다(바뀐 항목 올리기 → 오늘 목록 받기).
+     * 연동이 꺼져 있으면 null. 실패해도 앱 할 일은 그대로 두고 상태 문구만 남긴다.
+     */
+    suspend fun syncTodoServer(context: Context, manual: Boolean = false): TodoServerOutcome? {
+        val appContext = context.applicationContext
+        val store = BriefingStore(appContext)
+        val settings = store.getState().settings
+        if (!settings.todoServerEnabled) return null
+        val token = BriefingSyncSecretStore(appContext).getTodoServerToken()
+        if (settings.todoServerUrl.isBlank() || token.isBlank()) {
+            val error = TodoServerOutcome.Error("투두 서버 주소와 토큰을 입력해 주세요.", retryable = false)
+            if (manual) store.recordTodoServerStatus(error.message, failed = true)
+            return error
+        }
+        return todoServerMutex.withLock {
+            val start = store.readTodoServerLocalState()
+            val push = TodoServerMerge.computePush(start.todos, start.base, start.tombstoneKeys, start.pendingDoneIds)
+            val today = start.activeDate.ifBlank { BriefingEngine.formatTodayDateKey() }
+            val outcome = TodoServerClient.sync(settings.todoServerUrl, token, today, push)
+            when (outcome) {
+                is TodoServerOutcome.Success -> {
+                    val failedNote = if (outcome.failedIds.isEmpty()) "" else " · 못 올린 항목 ${outcome.failedIds.size}건"
+                    store.applyTodoServerResult(
+                        start = start,
+                        serverTodos = outcome.todos,
+                        failedIds = outcome.failedIds,
+                        sentPendingDone = push.doneOnly.toSet(),
+                        statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 오늘 목록 ${outcome.todos.size}건$failedNote)"
+                    )
+                }
+                is TodoServerOutcome.Error -> store.recordTodoServerStatus(outcome.message, failed = true)
+            }
+            outcome
+        }
+    }
+
+    private val todoServerMutex = Mutex()
+
+    /**
      * WorkManager 주기 갱신용. 외부 동기화 결과를 돌려줘서 Worker가 일시 오류일 때만 재시도할 수 있게 한다.
      * 외부 동기화 중 예기치 못한 예외는 일시 오류로 기록한다(실패를 성공처럼 숨기지 않음).
      */
@@ -352,6 +396,7 @@ object BriefingScheduler {
         if (includeExternalSync) {
             runCatching { syncExternalBriefing(appContext, forceManual = false) }
         }
+        runCatching { syncTodoServer(appContext) }
 
         val state = store.getState()
         val settings = state.settings

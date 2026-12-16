@@ -1,0 +1,165 @@
+package com.jungur1.todobriefing.sync
+
+import com.jungur1.todobriefing.BuildConfig
+import com.jungur1.todobriefing.domain.TodoServerMerge
+import com.jungur1.todobriefing.model.BriefingTodo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+sealed class TodoServerOutcome {
+    data class Success(
+        val todos: List<BriefingTodo>,
+        val failedIds: Set<String>,
+        val pushed: Int
+    ) : TodoServerOutcome()
+
+    data class Error(val message: String, val retryable: Boolean) : TodoServerOutcome()
+}
+
+/**
+ * 전용 투두 서버(`todo-server/`, Cloudflare Worker) 동기화 클라이언트.
+ * `POST {base}/api/sync` 한 번으로 바뀐 항목을 올리고 오늘 목록을 받는다.
+ */
+object TodoServerClient {
+
+    private const val MAX_RESPONSE_BYTES = 1024 * 1024
+
+    /** 사용자가 `/mcp`나 끝 슬래시까지 붙여 넣어도 서버 기본 주소로 맞춘다. */
+    fun normalizeBaseUrl(raw: String): String {
+        var url = raw.trim().trimEnd('/')
+        for (suffix in listOf("/mcp", "/api/sync", "/api/todos", "/api")) {
+            if (url.endsWith(suffix, ignoreCase = true)) {
+                url = url.dropLast(suffix.length).trimEnd('/')
+                break
+            }
+        }
+        return url
+    }
+
+    fun buildRequestBody(today: String, push: TodoServerMerge.Push): JSONObject {
+        val upserts = JSONArray()
+        push.upserts.forEach { todo ->
+            upserts.put(
+                JSONObject().apply {
+                    put("id", todo.id)
+                    put("title", todo.title)
+                    put("done", todo.isDone)
+                    put("priority", todo.isPriority)
+                    put("routine", todo.isDailyRoutine)
+                    put("due", todo.due?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                    todo.date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
+                    put("createdAt", todo.createdAt)
+                }
+            )
+        }
+        push.doneOnly.forEach { id ->
+            upserts.put(JSONObject().apply { put("id", id); put("done", true) })
+        }
+        return JSONObject().apply {
+            put("today", today)
+            put("upserts", upserts)
+            put("deletes", JSONArray(push.deletes))
+        }
+    }
+
+    fun parseResponse(body: String): Pair<List<BriefingTodo>, Set<String>> {
+        val root = JSONObject(body)
+        val array = root.optJSONArray("todos") ?: JSONArray()
+        val todos = buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id").trim()
+                val title = obj.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty()) continue
+                add(
+                    BriefingTodo(
+                        id = id,
+                        title = title,
+                        isDone = obj.optBoolean("done", false),
+                        isPriority = obj.optBoolean("priority", false),
+                        due = obj.optString("due").takeIf { !obj.isNull("due") }?.trim()?.ifEmpty { null },
+                        isDailyRoutine = obj.optBoolean("routine", false),
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        date = obj.optString("date").trim().ifEmpty { null }
+                    )
+                )
+            }
+        }
+        val failed = mutableSetOf<String>()
+        root.optJSONObject("applied")?.optJSONArray("errors")?.let { errors ->
+            for (i in 0 until errors.length()) {
+                errors.optJSONObject(i)?.optString("id")?.takeIf { it.isNotBlank() && it != "null" }?.let(failed::add)
+            }
+        }
+        return todos to failed
+    }
+
+    suspend fun sync(
+        baseUrl: String,
+        token: String,
+        today: String,
+        push: TodoServerMerge.Push
+    ): TodoServerOutcome = withContext(Dispatchers.IO) {
+        val base = normalizeBaseUrl(baseUrl)
+        if (!base.startsWith("https://", ignoreCase = true)) {
+            return@withContext TodoServerOutcome.Error("투두 서버 주소는 https://만 허용됩니다.", retryable = false)
+        }
+        if (token.isBlank()) {
+            return@withContext TodoServerOutcome.Error("투두 서버 토큰을 입력해 주세요.", retryable = false)
+        }
+        val url = runCatching { URL("$base/api/sync") }.getOrNull()
+            ?: return@withContext TodoServerOutcome.Error("투두 서버 주소 형식이 올바르지 않습니다.", retryable = false)
+        runCatching {
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                instanceFollowRedirects = false
+                connectTimeout = 8_000
+                readTimeout = 10_000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "TodoBriefing/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("Authorization", "Bearer ${token.trim()}")
+            }
+            try {
+                conn.outputStream.use { it.write(buildRequestBody(today, push).toString().toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                when {
+                    code == 401 || code == 403 ->
+                        return@runCatching TodoServerOutcome.Error("투두 서버 인증 실패($code): 토큰을 확인해 주세요.", retryable = false)
+                    code !in 200..299 ->
+                        return@runCatching TodoServerOutcome.Error("투두 서버 응답 오류($code)", retryable = code >= 500)
+                }
+                val bytes = readLimited(conn)
+                    ?: return@runCatching TodoServerOutcome.Error("투두 서버 응답이 너무 큽니다.", retryable = false)
+                val (todos, failed) = parseResponse(bytes.toString(Charsets.UTF_8))
+                TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size)
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrElse { e ->
+            TodoServerOutcome.Error("투두 서버 연결 실패: ${e.javaClass.simpleName}", retryable = true)
+        }
+    }
+
+    private fun readLimited(conn: HttpURLConnection): ByteArray? {
+        conn.inputStream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8 * 1024)
+            var total = 0
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                total += n
+                if (total > MAX_RESPONSE_BYTES) return null
+                out.write(buffer, 0, n)
+            }
+            return out.toByteArray()
+        }
+    }
+}
