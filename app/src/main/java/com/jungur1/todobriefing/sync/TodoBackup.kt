@@ -42,11 +42,16 @@ internal object TodoBackup {
         }
     }
 
-    fun request(base: String, token: String, file: ByteArray? = null, apply: Boolean = false): ByteArray {
+    fun request(base: String, token: String, file: ByteArray? = null, apply: Boolean = false,
+                day: java.time.LocalDate? = null): ByteArray {
         val server = URL(TodoServerClient.normalizeBaseUrl(base))
         require(server.protocol == "https" && server.host.isNotBlank() && server.userInfo == null &&
             server.query == null && server.ref == null && token.isNotBlank())
-        val suffix = if (file == null) "" else if (apply) "?mode=import" else "?mode=preview"
+        val suffix = when {
+            file != null -> if (apply) "?mode=import" else "?mode=preview"
+            day != null -> "?day=$day"
+            else -> ""
+        }
         val connection = URL("$server/api/backup$suffix").openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -65,7 +70,7 @@ internal object TodoBackup {
             when (val status = connection.responseCode) {
                 200 -> Unit
                 401, 403 -> throw Failure("저장된 앱 토큰과 권한을 확인해 주세요.")
-                404 -> throw Failure("서버의 백업 기능을 사용할 수 없습니다.")
+                404 -> throw Failure(if (day == null) "서버의 백업 기능을 사용할 수 없습니다." else "선택한 날짜의 자동 백업이 없습니다.")
                 409 -> throw Failure("서버 데이터베이스를 먼저 업데이트해 주세요.")
                 413 -> throw Failure("서버가 지원하는 백업 크기를 초과했습니다.")
                 422 -> throw Failure("비밀값으로 보이는 내용이 있어 중단했습니다.")

@@ -7,9 +7,12 @@
     "migrate:local": "wrangler d1 migrations apply todo-mcp --local",
     "migrate:remote": "wrangler d1 migrations apply todo-mcp --remote",
     "deploy": "wrangler deploy",
-    "test": "node test/e2e.mjs"
+    "test": "node test/e2e.mjs",
+    "test:backup": "node test/backup.mjs",
+    "verify:backup": "node verify-backup.mjs"
   },
   "devDependencies": {
+    "miniflare": "5.20261208.1",
     "wrangler": "^4.0.0"
   }
 }

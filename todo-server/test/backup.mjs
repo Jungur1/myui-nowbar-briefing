@@ -26,12 +26,6 @@ async function instance() {
 const src = await instance();
 const dst = await instance();
 try {
-  for (const {db} of [src, dst]) {
-    if (!(await db.prepare("PRAGMA table_info(todos)").all()).results.some(c => c.name === "details")) {
-      await db.prepare("ALTER TABLE todos ADD COLUMN details TEXT").run();
-      await db.prepare("CREATE TABLE journals(day TEXT PRIMARY KEY,note TEXT NOT NULL,revision INTEGER NOT NULL)").run();
-    }
-  }
   assert.equal((await src.api("", null, {})).status, 401);
   assert.equal((await src.api("?key=" + token, null, {})).status, 403);
   assert.equal((await src.api("", null, {authorization: "Bearer " + other})).status, 403);
@@ -48,7 +42,7 @@ try {
   await src.db.prepare("CREATE TABLE settings(token TEXT)").run();
   await src.db.prepare("INSERT INTO settings VALUES(?)").bind(other).run();
   await src.db.prepare("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4313) " +
-    "INSERT INTO todos(id,title,date,created_at,updated_at) SELECT 'id'||i,'할 일 '||i,'2026-12-17',1,2 FROM n").run();
+    "INSERT INTO todos(id,title,date,created_at,updated_at,memo) SELECT 'id'||i,'할 일 '||i,'2026-12-17',1,2,printf('%0128d',i) FROM n").run();
   const res = await src.api();
   const body = await res.text();
   assert.equal(res.status, 200, body.slice(0,100));
@@ -56,6 +50,7 @@ try {
   for (const value of [token, other, "deleted-private", "updated_by"]) assert(!body.includes(value));
   const original = JSON.parse(body);
   assert.equal(original.data.todos.length, 4314);
+  assert(Buffer.byteLength(body) > 1024 * 1024);
   console.log("export ok", original.data.todos.length, Buffer.byteLength(body), "bytes");
   const scheduled = await (await src.mf.getWorker()).scheduled({scheduledTime: Date.parse("2026-12-16T18:15Z")});
   assert.equal(scheduled.outcome, "ok");
@@ -69,6 +64,13 @@ try {
   const preview = await (await dst.api("?mode=preview", stored)).json();
   assert.deepEqual(preview, {applied:false,todos:4314,list_colors:1,journals:1,skipped:0});
   assert.equal((await dst.db.prepare("SELECT count(*) AS n FROM todos").first()).n, 0);
+  await dst.db.prepare("CREATE TABLE guard(enabled INTEGER)").run();
+  await dst.db.prepare("INSERT INTO guard VALUES(1)").run();
+  await dst.db.prepare("CREATE TRIGGER stop_import BEFORE INSERT ON journals WHEN (SELECT enabled FROM guard)=1 " +
+    "BEGIN SELECT RAISE(ABORT,'intentional rollback'); END").run();
+  assert.equal((await dst.api("?mode=import", stored)).status, 500);
+  assert.equal((await dst.db.prepare("SELECT count(*) AS n FROM todos").first()).n, 0);
+  await dst.db.prepare("UPDATE guard SET enabled=0").run();
   const apply = await (await dst.api("?mode=import", stored)).json();
   assert.deepEqual(apply, {...preview, applied:true});
   const recovered = await (await dst.api()).json();

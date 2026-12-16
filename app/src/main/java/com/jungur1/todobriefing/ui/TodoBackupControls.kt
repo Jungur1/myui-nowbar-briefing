@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -24,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.ZoneId
 
 @Composable
 internal fun TodoBackupControls(base: String, token: String, syncing: Boolean, color: Color, sync: () -> Unit) {
@@ -32,6 +34,7 @@ internal fun TodoBackupControls(base: String, token: String, syncing: Boolean, c
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
+    var dateInput by remember { mutableStateOf<String?>(null) }
 
     fun runTransfer(operation: () -> Pair<String, ByteArray?>, after: () -> Unit = {}) {
         busy = true
@@ -77,7 +80,32 @@ internal fun TodoBackupControls(base: String, token: String, syncing: Boolean, c
                 Text("가져오기", fontSize = 12.sp)
             }
         }
+        TextButton(enabled = enabled, onClick = {
+            dateInput = LocalDate.now(ZoneId.of("Asia/Seoul")).minusDays(1).toString()
+        }) { Text("날짜별 자동 백업에서 복원", fontSize = 12.sp) }
         if (busy || message.isNotBlank()) Text(if (busy) "백업 처리 중…" else message, color = color, fontSize = 12.sp)
+    }
+    dateInput?.let { input ->
+        val day = runCatching { LocalDate.parse(input) }.getOrNull()
+        AlertDialog(
+            onDismissRequest = { dateInput = null },
+            title = { Text("자동 백업 선택") },
+            text = {
+                OutlinedTextField(value = input, onValueChange = { dateInput = it.take(10) },
+                    label = { Text("서울 날짜 (YYYY-MM-DD)") }, singleLine = true,
+                    supportingText = { Text("매일 오전 3시 15분에 백업하며 30일간 보관합니다.") })
+            },
+            confirmButton = {
+                TextButton(enabled = enabled && day != null, onClick = {
+                    dateInput = null
+                    runTransfer({
+                        val bytes = TodoBackup.request(base, token, day = checkNotNull(day))
+                        TodoBackup.summary(TodoBackup.request(base, token, bytes), false) to bytes
+                    })
+                }) { Text("미리보기") }
+            },
+            dismissButton = { TextButton(onClick = { dateInput = null }) { Text("취소") } }
+        )
     }
     preview?.let { (bytes, counts) ->
         AlertDialog(
