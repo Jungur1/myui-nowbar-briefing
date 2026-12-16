@@ -8,6 +8,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TodoServerMergeTest {
+    @Test fun localDetailsUpgradeAndRoundTrip() {
+        val old = todo("old")
+        val base = mapOf(old.id to TodoServerMerge.fingerprint(old))
+        val local = old.copy(details = old.details.copy(weekdays=setOf(2,5), status="진행", elapsed=3400))
+        val push = TodoServerMerge.computePush(listOf(local),base,emptySet())
+        assertEquals(listOf(local),push.upserts)
+        val body = TodoServerClient.buildRequestBody("2026-12-17",push)
+        val remote = TodoServerClient.parseResponse("""{"todos":${body.getJSONArray("upserts")}}""").first.single()
+        assertEquals(local.details,remote.details)
+        fun merge(row: BriefingTodo) = TodoServerMerge.merge(listOf(local),listOf(local),listOf(row),base,emptySet())
+        assertEquals(local.details,merge(old).todos.single().details)
+        val updated = remote.copy(details=remote.details.copy(status="완료"))
+        assertEquals(updated.details,merge(updated).todos.single().details)
+        assertEquals(old.details,merge(remote.copy(details=old.details)).todos.single().details)
+    }
 
     private fun todo(id: String, title: String = "할 일 $id", done: Boolean = false, priority: Boolean = false) =
         BriefingTodo(id = id, title = title, isDone = done, isPriority = priority, createdAt = 1L)

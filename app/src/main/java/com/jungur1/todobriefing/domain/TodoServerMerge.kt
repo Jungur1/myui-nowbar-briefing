@@ -31,7 +31,8 @@ object TodoServerMerge {
         todo.isPriority.toString(),
         todo.due?.trim().orEmpty(),
         todo.isDailyRoutine.toString(), todo.date.orEmpty(), todo.listName.orEmpty(), todo.listColor?.toString().orEmpty(), todo.memo.orEmpty()
-    ).joinToString("\u0001")
+    ).joinToString("\u0001") + if (todo.details == com.jungur1.todobriefing.model.TaskDetails()) "" else
+        "\u0001" + todo.details.run { copy(weekdays=weekdays.toSortedSet(), completedDates=completedDates.toSortedSet(), skippedDates=skippedDates.toSortedSet()).toString() }
 
     fun computePush(
         local: List<BriefingTodo>,
@@ -44,7 +45,7 @@ object TodoServerMerge {
             val old = base[it.id]
             val current = fingerprint(it)
             // Pull server fields first when upgrading an unchanged legacy record.
-            old != current && !(it.memo == null && old == current.split('\u0001').take(5).joinToString("\u0001"))
+            old != current && !(it.details == com.jungur1.todobriefing.model.TaskDetails() && it.memo == null && old == current.split('\u0001').take(5).joinToString("\u0001"))
         }
         val deletes = base.keys.filter { it !in localIds && "id:$it" in tombstoneKeys }
         val doneOnly = pendingDoneIds.filter { it !in localIds && "id:$it" !in tombstoneKeys }
@@ -95,6 +96,7 @@ object TodoServerMerge {
                 isDailyRoutine = remote.isDailyRoutine,
                 listName = remote.listName, listColor = remote.listColor,
                 reminder = remote.reminder,
+                details = if (remote.hasServerDetails) remote.details else item.details,
                 memo = remote.memo, date = remote.date ?: item.date
             )
             newBase[item.id] = fingerprint(remote)

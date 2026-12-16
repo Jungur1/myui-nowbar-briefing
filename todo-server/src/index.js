@@ -111,6 +111,32 @@ function cleanId(v) {
   return v;
 }
 
+const detailsSchema = { type:"object", additionalProperties:false, properties:{
+  weekdays:{type:"array",items:{type:"integer",minimum:1,maximum:7}},
+  monthDay:{type:"integer",minimum:0,maximum:31},
+  steps:{type:"array",items:{type:"object",required:["label"],properties:{label:{type:"string"},checked:{type:"boolean"}}}},
+  status:{type:"string"}, elapsed:{type:"integer",description:"누적 밀리초"},
+  started:{type:"integer",description:"시작 epoch ms, 정지 시 0"}, emoji:{type:"string"},
+  skip:{type:"string"}, completedDates:{type:"array",items:{type:"string"}},
+  skippedDates:{type:"array",items:{type:"string"}}
+}};
+function detailsJson(d) {
+  const invalid = () => { throw new HttpError(400,"잘못된 details"); };
+  if (!d || typeof d !== "object" || Array.isArray(d)) invalid();
+  for (const [k,v] of Object.entries(d)) {
+    if (!Object.hasOwn(detailsSchema.properties,k)) invalid();
+    switch(k) {
+      case "weekdays": if (!Array.isArray(v)||!v.every(n=>Number.isInteger(n)&&n>=1&&n<=7)) invalid(); break;
+      case "steps": if (!Array.isArray(v)||!v.every(s=>typeof s?.label==="string" && (s.checked===undefined||typeof s.checked==="boolean"))) invalid(); break;
+      case "completedDates": case "skippedDates": if (!Array.isArray(v)||!v.every(isValidDate)) invalid(); break;
+      case "elapsed": case "started": case "monthDay":
+        if (!Number.isSafeInteger(v)||v<0||(k==="monthDay"&&v>31)) invalid(); break;
+      default: if (typeof v!=="string") invalid();
+    }
+  }
+  return JSON.stringify(d);
+}
+
 function rowToTodo(row, viewDate) {
   const routine = row.routine === 1;
   // 매일 반복 할 일은 "그날 체크했는지"로 완료를 본다.
@@ -125,6 +151,7 @@ function rowToTodo(row, viewDate) {
     due: row.due ?? null,
     routine,
     list: row.list ?? null,
+    details: JSON.parse(row.details || "{}"),
     memo: row.memo ?? null,
     completedOn: row.completed_on ?? null,
     createdAt: row.created_at,
@@ -272,10 +299,10 @@ export class TodoRepo {
     if (existing) await this.db.prepare("DELETE FROM todos WHERE id = ?").bind(id).run();
     await this.db
       .prepare(
-        `INSERT INTO todos (id, title, done, priority, date, due, reminder, routine, list, memo, completed_on, created_at, updated_at, updated_by, deleted)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        `INSERT INTO todos (id, title, done, priority, date, due, reminder, routine, list, memo, details, completed_on, created_at, updated_at, updated_by, deleted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       )
-      .bind(id, title, done && !routine ? 1 : 0, priority ? 1 : 0, date, due, cleanReminder(input.reminder) ?? null, routine ? 1 : 0, list, memo, done ? (isValidDate(input.doneOn) ? input.doneOn : today) : null, createdAt, now, actor)
+      .bind(id, title, done && !routine ? 1 : 0, priority ? 1 : 0, date, due, cleanReminder(input.reminder) ?? null, routine ? 1 : 0, list, memo, detailsJson(input.details ?? {}), done ? (isValidDate(input.doneOn) ? input.doneOn : today) : null, createdAt, now, actor)
       .run();
     return this.get(id, today);
   }
@@ -307,6 +334,10 @@ export class TodoRepo {
     if (routine !== undefined) put("routine", routine ? 1 : 0);
     const list = cleanText(patch.list, "list", MAX_LIST);
     if (list !== undefined) put("list", list);
+    if (patch.details !== undefined) {
+      detailsJson(patch.details);
+      put("details", detailsJson({...JSON.parse(row.details || "{}"), ...patch.details}));
+    }
     const memo = cleanMemo(patch.memo);
     if (memo !== undefined) put("memo", memo);
     const done = cleanBool(patch.done, "done");
@@ -354,7 +385,12 @@ export class TodoRepo {
       SELECT d, coalesce(t.list, CASE WHEN t.routine THEN '매일' WHEN t.priority THEN '중요' ELSE '할 일' END) AS category,
         count(*) AS total, max(c.color) AS color, sum(CASE WHEN t.routine THEN t.completed_on IS d ELSE t.done END) AS completed
       FROM dates JOIN todos t ON t.deleted=0 AND t.date<>'' AND
-        (t.date=d OR (t.routine=1 AND t.date<=d))
+        ((t.routine=0 AND t.date=d) OR (t.routine=1 AND t.date<=d
+          AND (coalesce(json_array_length(t.details,'$.weekdays'),0)=0 OR
+            EXISTS(SELECT 1 FROM json_each(t.details,'$.weekdays') WHERE value=((cast(strftime('%w',d) AS integer)+6)%7)+1))
+          AND coalesce(json_extract(t.details,'$.monthDay'),0) IN (0,cast(strftime('%d',d) AS integer))
+          AND coalesce(json_extract(t.details,'$.skip'),'')<>d
+          AND NOT EXISTS(SELECT 1 FROM json_each(t.details,'$.skippedDates') WHERE value=d)))
       LEFT JOIN list_colors c ON c.name=t.list GROUP BY d, category ORDER BY d, category`).bind(month+"-01", month+"-01").all();
     const days = {};
     for (const r of results) {
@@ -365,6 +401,21 @@ export class TodoRepo {
       entry.categories[r.category] = { total: r.total, remaining: r.total - r.completed, color: r.color };
     }
     return days;
+  }
+
+  async journal({date, note, revision}) {
+    if (!isValidDate(date)) throw new HttpError(400,"날짜 오류");
+    if (note !== undefined) {
+      if (typeof note !== "string" || !Number.isSafeInteger(revision) || revision < 0)
+        throw new HttpError(400,"note와 revision 필요");
+      const result = revision === 0
+        ? await this.db.prepare("INSERT OR IGNORE INTO journals VALUES(?,?,1)").bind(date,note).run()
+        : await this.db.prepare("UPDATE journals SET note=?, revision=revision+1 WHERE day=? AND revision=?").bind(note,date,revision).run();
+      if (!result.meta.changes) throw new HttpError(409,"일기 변경됨. 다시 조회하세요.");
+      return {date,note,revision:revision+1};
+    }
+    return await this.db.prepare("SELECT day AS date,note,revision FROM journals WHERE day=?").bind(date).first()
+      ?? {date,note:"",revision:0};
   }
 
   async syncFromApp({ today, scoped, since, refreshWindow, selected, month, calendar = false, planner = false, includeReminders = false, upserts = [], deletes = [] }, actor) {
@@ -388,7 +439,7 @@ export class TodoRepo {
           date: calendar === true || planner ? item.date : undefined,
           list: calendar === true ? item.list : undefined,
           title: item.title,
-          memo: item.memo,
+          memo: item.memo, details: item.details,
           priority: item.priority,
           routine: item.routine,
           reminder: item.reminder,
@@ -459,6 +510,8 @@ export class TodoRepo {
 // ---------- MCP ----------
 
 const TOOLS = [
+  { name:"get_journal", description:"날짜별 일기 조회", inputSchema:{type:"object",required:["date"],properties:{date:{type:"string"}}}},
+  { name:"set_journal", description:"일기 저장. 조회한 revision 사용, 신규 0", inputSchema:{type:"object",required:["date","note","revision"],properties:{date:{type:"string"},note:{type:"string"},revision:{type:"integer"}}}},
   {
     name: "list_todos",
     description:
@@ -492,6 +545,7 @@ const TOOLS = [
         priority: { type: "boolean", description: "중요(별표)" },
         routine: { type: "boolean", description: "매일 반복" },
         list: { type: "string", description: "분류(선택, 예: 수업·학생회)" },
+        details: detailsSchema,
         memo: { type: "string" },
       },
       required: ["title"],
@@ -512,6 +566,7 @@ const TOOLS = [
         priority: { type: "boolean" },
         routine: { type: "boolean" },
         list: { type: ["string", "null"] },
+        details: detailsSchema,
         memo: { type: ["string", "null"] },
         done: { type: "boolean" },
       },
@@ -554,6 +609,8 @@ function summarize(todos) {
 async function callTool(repo, name, args, actor) {
   const a = args || {};
   switch (name) {
+    case "get_journal": return repo.journal({date:a.date});
+    case "set_journal": return repo.journal(a);
     case "list_todos": {
       const res = await repo.list({
         scope: a.scope,
@@ -658,6 +715,17 @@ async function readJson(request) {
 async function handleApi(request, url, repo, actor) {
   const parts = url.pathname.replace(/\/+$/, "").split("/").filter(Boolean); // ["api", "todos", id?]
   const method = request.method;
+  if (parts[1] === "journals" && parts.length === 2 && method === "POST") {
+    const {since=0,changes=[]} = await readJson(request);
+    if (!Array.isArray(changes)||changes.length>50) throw new HttpError(400,"일기 최대 50건");
+    const saved=[];
+    for (const change of changes) {
+      try { saved.push(await repo.journal(change)); }
+      catch(e) { if(e.status!==409) throw e; }
+    }
+    const {results} = await repo.db.prepare("SELECT day AS date,note,revision FROM journals WHERE day>? ORDER BY day LIMIT 50").bind(String(since)).all();
+    return json({saved,entries:results});
+  }
   if (parts[1] === "sync" && parts.length === 2 && method === "POST") {
     return json(await repo.syncFromApp(await readJson(request), actor));
   }

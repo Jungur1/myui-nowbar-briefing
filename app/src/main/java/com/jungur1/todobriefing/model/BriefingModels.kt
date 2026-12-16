@@ -33,6 +33,7 @@ data class BriefingTodo(
     val listColor: Int? = null,
     val reminder: List<String> = emptyList(),
     val memo:String? = null,
+    val hasServerDetails:Boolean = false,
     val details:TaskDetails = TaskDetails()
 )
 

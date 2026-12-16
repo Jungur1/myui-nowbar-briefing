@@ -346,7 +346,10 @@ object BriefingScheduler {
                 start.scope != scope, selected, month)
             when (outcome) {
                 is TodoServerOutcome.Success -> {
-                    val failedNote = if (outcome.failedIds.isEmpty()) "" else " · 못 올린 항목 ${outcome.failedIds.size}건"
+                    val journalNote = runCatching {
+                        com.jungur1.todobriefing.sync.syncJournal(appContext, settings.todoServerUrl, token)
+                    }.getOrElse { " · 일기 동기화 대기" }
+                    val failedNote = journalNote + if (outcome.failedIds.isEmpty()) "" else " · 못 올린 항목 ${outcome.failedIds.size}건"
                     store.applyTodoServerResult(
                         start = start,
                         serverTodos = if (outcome.calendar) outcome.todos else {

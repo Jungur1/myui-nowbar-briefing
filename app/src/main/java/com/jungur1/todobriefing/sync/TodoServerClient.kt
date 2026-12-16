@@ -60,6 +60,20 @@ object TodoServerClient {
                 JSONObject().apply {
                     put("id", todo.id)
                     put("title", todo.title)
+                    put("details", JSONObject().apply {
+                        with(todo.details) {
+                            put("weekdays", JSONArray(weekdays.toList()))
+                            put("monthDay", monthDay)
+                            put("skip",skip)
+                            put("completedDates", JSONArray(completedDates.toList()))
+                            put("skippedDates", JSONArray(skippedDates.toList()))
+                            put("status",status)
+                            put("emoji",emoji)
+                            put("elapsed",elapsed)
+                            put("started",started)
+                            put("steps",JSONArray(steps.map { JSONObject().put("label",it.label).put("checked",it.checked) }))
+                        }
+                    })
                     todo.memo?.let { put("memo", it) }
                     put("done", todo.isDone)
                     put("priority", todo.isPriority)
@@ -103,6 +117,19 @@ object TodoServerClient {
                         due = obj.optString("due").takeIf { !obj.isNull("due") }?.trim()?.ifEmpty { null },
                         isDailyRoutine = obj.optBoolean("routine", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        hasServerDetails = obj.has("details"),
+                        details = (obj.optJSONObject("details") ?: JSONObject()).run {
+                            fun dates(key:String) = optJSONArray(key)?.let { a -> List(a.length()){ a.getString(it) }.toSet() }.orEmpty()
+                            com.jungur1.todobriefing.model.TaskDetails(
+                                weekdays=optJSONArray("weekdays")?.let { a -> List(a.length()){ a.getInt(it) }.toSet() }.orEmpty(),
+                                monthDay=optInt("monthDay"), skip=optString("skip"), status=optString("status"),
+                                emoji=optString("emoji"), elapsed=optLong("elapsed"), started=optLong("started"),
+                                completedDates=dates("completedDates"), skippedDates=dates("skippedDates"),
+                                steps=optJSONArray("steps")?.let { a -> List(a.length()){ i ->
+                                    val step=a.getJSONObject(i)
+                                    com.jungur1.todobriefing.model.Step(step.getString("label"),step.optBoolean("checked"))
+                                } }.orEmpty())
+                        },
                         memo = obj.optString("memo").takeUnless { obj.isNull("memo") },
                         date = if(obj.has("date") && obj.isNull("date")) "backlog" else obj.optString("date").trim().ifEmpty { null },
                         reminder = obj.optJSONArray("reminder")?.let { times ->

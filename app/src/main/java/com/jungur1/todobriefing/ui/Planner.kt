@@ -136,6 +136,13 @@ internal fun Planner(scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:
         }
         key(date) {
             var note by remember { mutableStateOf(prefs.getString("$date","").orEmpty()) }
+            DisposableEffect(date) {
+                val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p,k ->
+                    if (k == date.toString()) note=p.getString(k,"").orEmpty()
+                }
+                prefs.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
             fun record(s:String) { note=s; prefs.edit().putString("$date",s).apply() }
             var photo by remember { mutableStateOf(prefs.getString("photo$date",null)) }
             val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -146,7 +153,7 @@ internal fun Planner(scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:
                 }
             }
             Choices(listOf("😄","🙂","😐","😢","😤"),{ false }) { record(note+it) }
-            OutlinedTextField(note,{ record(it) },Modifier.fillMaxWidth(),label={ Text("기기 일기 · 자동 저장") })
+            OutlinedTextField(note,{ record(it) },Modifier.fillMaxWidth(),label={ Text("일기 · 자동 저장") })
             Row {
                 TextButton({ picker.launch(arrayOf("image/*")) }) { Text("사진 연결") }
                 if(photo!=null) TextButton({ runCatching {

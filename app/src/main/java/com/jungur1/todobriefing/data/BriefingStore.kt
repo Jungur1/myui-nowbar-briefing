@@ -126,7 +126,7 @@ class BriefingStore(private val context: Context) {
             if (oldBase.values.any { it.count { c -> c == '\u0001' } == 4 }) {
                 val upgraded = oldBase.toMutableMap()
                 for (todo in decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())) {
-                    val fp = com.jungur1.todobriefing.domain.TodoServerMerge.fingerprint(todo)
+                    val fp = com.jungur1.todobriefing.domain.TodoServerMerge.fingerprint(todo.copy(details = TaskDetails()))
                     if (oldBase[todo.id] == fp.split('\u0001').take(5).joinToString("\u0001")) upgraded[todo.id] = fp
                 }
                 prefs[Keys.TODO_SERVER_BASE_JSON] = encodeStringMap(upgraded)
