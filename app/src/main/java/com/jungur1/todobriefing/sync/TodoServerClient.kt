@@ -7,7 +7,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import com.google.gson.JsonParser
+import com.google.gson.Strictness
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -27,7 +32,7 @@ sealed class TodoServerOutcome {
  */
 object TodoServerClient {
 
-    private const val MAX_RESPONSE_BYTES = 1024 * 1024
+    private const val MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
     /** 사용자가 `/mcp`나 끝 슬래시까지 붙여 넣어도 서버 기본 주소로 맞춘다. */
     fun normalizeBaseUrl(raw: String): String {
@@ -147,11 +152,13 @@ object TodoServerClient {
                     code !in 200..299 ->
                         return@runCatching TodoServerOutcome.Error("투두 서버 응답 오류($code)", retryable = code >= 500)
                 }
-                val bytes = readLimited(conn)
-                    ?: return@runCatching TodoServerOutcome.Error("투두 서버 응답이 너무 큽니다.", retryable = false)
-                val body = bytes.toString(Charsets.UTF_8)
-                val (todos, failed) = parseResponse(body)
-                val calendar = JSONObject(body).optBoolean("calendar")
+                val (todos, failed, calendar) = try {
+                    readSync(conn.inputStream)
+                } catch (e: ResponseTooLarge) {
+                    return@runCatching TodoServerOutcome.Error(
+                        "투두 서버 응답이 너무 큽니다. 최소 ${e.size} B / 상한 $MAX_RESPONSE_BYTES B", retryable = false
+                    )
+                }
                 if (calendar) TodoServerOutcome.Success(todos, failed, push.upserts.size + push.deletes.size + push.doneOnly.size)
                 else {
                     // Older servers ignore list/date changes and omit future rows.
@@ -171,19 +178,45 @@ object TodoServerClient {
         }
     }
 
-    private fun readLimited(conn: HttpURLConnection): ByteArray? {
-        conn.inputStream.use { input ->
-            val out = ByteArrayOutputStream()
-            val buffer = ByteArray(8 * 1024)
-            var total = 0
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                total += n
-                if (total > MAX_RESPONSE_BYTES) return null
-                out.write(buffer, 0, n)
+    internal class ResponseTooLarge(val size: Int) : java.io.IOException()
+
+    internal fun readSync(input: InputStream): Triple<List<BriefingTodo>, Set<String>, Boolean> {
+        val limited = object : FilterInputStream(input) {
+            private var total = 0
+            private fun count(n: Int) {
+                if (n > 0) total += n
+                if (total > MAX_RESPONSE_BYTES) throw ResponseTooLarge(total)
             }
-            return out.toByteArray()
+            override fun read() = super.read().also { if (it >= 0) count(1) }
+            override fun read(b: ByteArray, off: Int, len: Int) =
+                super.read(b, off, len).also { count(it) }
         }
+        val todos = mutableListOf<BriefingTodo>()
+        var failed = emptySet<String>()
+        var calendar = false
+        var found = false
+        JsonReader(limited.reader(Charsets.UTF_8)).use { reader ->
+            reader.strictness = Strictness.STRICT
+            reader.beginObject()
+            while (reader.hasNext()) {
+                when (reader.nextName()) {
+                    "calendar" -> calendar = reader.nextBoolean()
+                    "todos" -> {
+                        reader.beginArray()
+                        while (reader.hasNext()) {
+                            val row = JsonParser.parseReader(reader)
+                            todos.addAll(parseResponse("""{"todos":[$row]}""").first)
+                        }
+                        reader.endArray()
+                        found = true
+                    }
+                    "applied" -> failed = parseResponse("""{"applied":${JsonParser.parseReader(reader)}}""").second
+                    else -> reader.skipValue()
+                }
+            }
+            reader.endObject()
+            require(found && reader.peek() == JsonToken.END_DOCUMENT)
+        }
+        return Triple(todos, failed, calendar)
     }
 }
