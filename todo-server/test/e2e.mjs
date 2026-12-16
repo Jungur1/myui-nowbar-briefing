@@ -81,8 +81,9 @@ check(updatedBy === "뮤이", "updatedBy에 토큰 이름 기록", updatedBy);
 
 const day = (await tool("list_todos", { query: tag })).structuredContent;
 const ids = day.todos.map((t) => t.id);
-check(ids.includes(a1.id) && ids.includes(a3.id) && !ids.includes(a2.id), "day: 오늘+지난 미완료, 내일은 빠짐", ids);
-check(day.todos.find((t) => t.id === a3.id)?.overdue === true, "지난 미완료에 overdue 표시");
+check(ids.includes(a1.id) && !ids.includes(a3.id) && !ids.includes(a2.id), "day: 오늘만 표시", ids);
+const previous = (await tool("list_todos", { date: d(-1), query: tag })).structuredContent;
+check(previous.todos.some(t => t.id === a3.id && !t.done), "지난 미완료는 원래 날짜에 표시");
 const up = (await tool("list_todos", { scope: "upcoming", query: tag })).structuredContent;
 check(up.todos.length === 1 && up.todos[0].id === a2.id, "upcoming: 내일 할 일");
 

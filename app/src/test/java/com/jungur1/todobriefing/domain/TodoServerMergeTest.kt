@@ -82,6 +82,19 @@ class TodoServerMergeTest {
     }
 
     @Test
+    fun partialTodayResponseKeepsPastUnfinished() {
+        val old = todo("old").copy(date = "2026-12-16", isDone = false)
+        val now = todo("today").copy(date = "2026-12-17", isDone = true)
+        val start = listOf(old, now)
+        val merged = TodoServerMerge.merge(start, start, listOf(now), baseOf(old, now), emptySet())
+        val today = BriefingEngine.todosForDay(merged.todos, "2026-12-17")
+        assertEquals(listOf(now), today)
+        assertEquals(100, BriefingEngine.calculateTodoCompletionPercent(today))
+        assertEquals(listOf(old), calendarTodosForDay(merged.todos, "2026-12-16", "2026-12-17"))
+        assertTrue(merged.base.containsKey("old"))
+    }
+
+    @Test
     fun merge_requiresExplicitTombstone() {
         val gone = todo("gone")
         val failed = todo("failed")

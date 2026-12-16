@@ -36,4 +36,13 @@ const next = await sync({today:"2026-12-18",since:initial.cursor,refreshWindow:t
 assert(next.todos.some(t=>t.id==="future"));
 assert(next.todos.some(t=>t.id==="new"));
 assert(!next.todos.some(t=>t.id==="left"));
+repo.today = () => "2026-12-17";
+for (const [id,date] of [["old","2025-06-01"],["today","2026-12-17"],["backlog",""],["daily","2026-12-01"]])
+  add.run(id,id,date,0,1,0);
+db.exec("UPDATE todos SET routine=1 WHERE id='daily'");
+add.run("deleted","deleted","2025-01-01",0,1,1);
+assert.deepEqual((await repo.list()).todos.map(t=>t.id).sort(), ["daily","today"]);
+assert.deepEqual(await repo.list({scope:"past_count"}), {today:"2026-12-17",pastIncomplete:2});
+for (const r of [await repo.list({date:"2025-06-01"}), await sync({selected:"2025-06-01"})])
+  assert(r.todos.some(t=>t.id==="old" && !t.done));
 console.log("Scoped sync OK");

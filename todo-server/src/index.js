@@ -160,7 +160,7 @@ function rowToTodo(row, viewDate) {
     updatedAt: row.updated_at,
     updatedBy: row.updated_by ?? null,
   };
-  if (viewDate && !routine && !todo.done && row.date && row.date < viewDate) todo.overdue = true;
+
   return todo;
 }
 
@@ -235,15 +235,21 @@ export class TodoRepo {
     const binds = [];
     let viewDate = null;
     switch (scope) {
+      case "past_count": {
+        const { pastIncomplete } = await this.db.prepare(
+          "SELECT COUNT(*) AS pastIncomplete FROM todos WHERE deleted=0 AND routine=0 AND done=0 AND date<>'' AND date<?"
+        ).bind(today).first();
+        return { today, pastIncomplete };
+      }
       case "backlog":
         where.push("date = ''");
         break;
       case "day":
         where.push("date <> ''");
         viewDate = day;
-        // 그날 할 일 + 그 전 날짜의 미완료(지난 기한 이월) + 매일 반복
-        where.push("(date = ? OR (date < ? AND done = 0) OR (routine = 1 AND date <= ?))");
-        binds.push(day, day, day);
+        // 그날 할 일 + 매일 반복
+        where.push("(date = ? OR (routine = 1 AND date <= ?))");
+        binds.push(day, day);
         break;
       case "open":
         where.push("done = 0 AND routine = 0");
@@ -262,7 +268,7 @@ export class TodoRepo {
       case "all":
         break;
       default:
-        throw new HttpError(400, "scope는 backlog·day·open·upcoming·range·all 중 하나예요.");
+        throw new HttpError(400, "scope는 backlog·day·past_count·open·upcoming·range·all 중 하나예요.");
     }
     if (list) {
       where.push("list = ?");
@@ -517,12 +523,12 @@ const TOOLS = [
   {
     name: "list_todos",
     description:
-      "준혁의 투두브리핑 할 일을 읽는다. 기본(scope=day)은 그날 할 일 + 지난 기한 미완료(overdue) + 매일 반복. " +
+      "준혁의 투두브리핑 할 일을 읽는다. 기본(scope=day)은 그날 할 일 + 매일 반복. past_count는 오늘 이전 일반 미완료 총수만 반환. " +
       "open=날짜 상관없이 미완료 전부, upcoming=내일 이후 미완료, range=from~to 날짜, all=전부. 날짜는 한국 시간 기준.",
     inputSchema: {
       type: "object",
       properties: {
-        scope: { type: "string", enum: ["backlog", "day", "open", "upcoming", "range", "all"], default: "day" },
+        scope: { type: "string", enum: ["backlog", "day", "past_count", "open", "upcoming", "range", "all"], default: "day" },
         date: { type: "string", description: "scope=day일 때 날짜 YYYY-MM-DD (기본 오늘)" },
         from: { type: "string", description: "scope=range 시작 YYYY-MM-DD" },
         to: { type: "string", description: "scope=range 끝 YYYY-MM-DD" },
@@ -623,6 +629,7 @@ async function callTool(repo, name, args, actor) {
         list: a.list,
         query: a.query,
       });
+      if (a.scope === "past_count") return res;
       return { summary: summarize(res.todos), ...res };
     }
     case "add_todo":

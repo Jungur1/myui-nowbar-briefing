@@ -22,7 +22,7 @@ node backfill-reminders.mjs <표파일> <예상건수> 명령은 날짜·제목�
 ## MCP 도구
 | 도구 | 하는 일 |
 |---|---|
-| `list_todos` | 기본은 오늘 할 일 + 지난 기한 미완료(`overdue`) + 매일 반복. `scope`: `day`·`open`·`upcoming`·`range`(from~to)·`all`, `query` 검색, `list` 분류 |
+| `list_todos` | 기본은 오늘 할 일 + 매일 반복. `scope=past_count`는 오늘 이전 일반 미완료 총수 `pastIncomplete`만 조회 (`GET /api/todos?scope=past_count`). `scope`: `day`·`open`·`upcoming`·`range`(from~to)·`all`, `query` 검색, `list` 분류 |
 | `add_todo` | `title` 필수. `date`(하는 날, 기본 오늘)·`due`(마감 `YYYY-MM-DD` 또는 `YYYY-MM-DD HH:MM`)·`priority`·`routine`·`list`·`memo` |
 | `update_todo` | 준 필드만 바꿈. `due`·`memo`·`list`는 `null`로 지움 |
 | `complete_todo` | 완료/미완료 체크 (`done` 기본 true) |

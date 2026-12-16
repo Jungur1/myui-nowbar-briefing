@@ -207,8 +207,8 @@ fun BriefingScreen(
         }
     }
     val dayItems = calendarTodosForDay(allTodos, selected, todayDateKey)
-    val late = allTodos.filter { !it.isDone && !it.isDailyRoutine &&
-        (it.date ?: BriefingEngine.formatTodayDateKey(it.createdAt)) < minOf(selected, todayDateKey) }
+
+
     val dateLabel = remember(nowMillis) {
         SimpleDateFormat("M월 d일 (E)", Locale.KOREA).format(Date(nowMillis))
     }
@@ -668,13 +668,13 @@ fun BriefingScreen(
                     if (todoExpanded) item { Planner(scheduled,todos) { editingTodo=it } }
                     todoSectionItems(
                         openTodo = openTodo,
-                        selected = selected, lateIds = late.map { it.id }.toSet(),
+                        selected = selected,
                         marked = marked, mark = { marked = if (it in marked) marked - it else marked + it },
                         allTodos = allTodos, move = { name, color ->
                             onMoveList(marked, name, color)
                             marked = emptySet()
                         },
-                        todos = if (todoExpanded) dayItems + late else todos,
+                        todos = if (todoExpanded) dayItems else todos,
                         nowMillis = nowMillis,
                         expanded = todoExpanded,
                         onToggleExpanded = { todoExpanded = !todoExpanded },
@@ -1057,7 +1057,7 @@ private fun WeeklyCompletionCard(
 }
 
 private fun LazyListScope.todoSectionItems(
-    selected: String, lateIds: Set<String>, marked: Set<String>, mark: (String) -> Unit,
+    selected: String, marked: Set<String>, mark: (String) -> Unit,
     allTodos: List<BriefingTodo>, move: (String?, Int?) -> Unit,
     openTodo: androidx.compose.runtime.MutableState<String?>,
     todos: List<BriefingTodo>,
@@ -1083,7 +1083,7 @@ private fun LazyListScope.todoSectionItems(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (expanded) "$selected · ${todos.count { it.id !in lateIds }}건" else "오늘 할 일 · ${BriefingEngine.calculateTodoCompletionPercent(todos)}%",
+                text = if (expanded) "$selected · ${todos.size}건" else "오늘 할 일 · ${BriefingEngine.calculateTodoCompletionPercent(todos)}%",
                 color = palette.textPrimary,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold
@@ -1150,10 +1150,10 @@ private fun LazyListScope.todoSectionItems(
             }
         }
 
-        val sortedTodos = todos.sortedWith(compareBy<BriefingTodo> { expanded && it.id in lateIds }.thenBy { it.isDone })
+        val sortedTodos = todos.sortedBy { it.isDone }
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
         val groups = if (expanded) visibleTodos.groupBy {
-            (if (it.id in lateIds) "연체 · " else "") + it.categoryName
+            it.categoryName
         } else mapOf("" to visibleTodos)
         groups.entries.forEachIndexed { index, (name, group) ->
             if (expanded) item(key = "category_$name") {
