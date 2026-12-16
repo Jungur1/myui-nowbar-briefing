@@ -405,6 +405,45 @@ object BriefingEngine {
     }
 
     /**
+     * 히어로 카드의 "지금 할 일" 줄(최대 3줄, 접으면 첫 줄만).
+     * 우선순위: 마감 지남/임박 > 진행 중 일정 > 뮤이 핵심 줄 > 별표 할 일 > 나머지 할 일.
+     * 남은 개수·진행률·다음 일정은 히어로 상태 줄과 헤더가 이미 말하므로 넣지 않는다.
+     * 같은 제목은 앞선(더 구체적인) 줄 하나만 남긴다.
+     */
+    fun buildFocusLines(
+        todos: List<BriefingTodo>,
+        events: List<CalendarEvent>,
+        nowMillis: Long,
+        syncedSummaryLines: List<String> = emptyList(),
+        headerHint: String = ""
+    ): List<String> {
+        val incomplete = todos.filter { !it.isDone }
+            .sortedWith(compareByDescending<BriefingTodo> { it.isPriority }.thenBy { it.createdAt })
+        val candidates = buildList {
+            findImminentDueTodo(todos, nowMillis)?.let { (task, at) ->
+                add((if (at < nowMillis) "마감 지남" else "마감 임박") + " · " + task.title)
+            }
+            events.firstOrNull { !it.isAllDay && it.startMillis <= nowMillis && nowMillis < it.endMillis }
+                ?.let { add("진행 중 · " + it.title) }
+            addAll(syncedSummaryLines)
+            incomplete.forEach { add(it.title) }
+        }
+        val prefixes = listOf("마감 지남 · ", "마감 임박 · ", "진행 중 · ")
+        fun core(line: String) = prefixes.firstOrNull { line.startsWith(it) }
+            ?.let { line.removePrefix(it) } ?: line
+        val hint = headerHint.trim()
+        val seen = mutableSetOf<String>()
+        val lines = mutableListOf<String>()
+        for (raw in candidates) {
+            if (lines.size >= 3) break
+            val clean = raw.trim()
+            if (clean.isEmpty() || clean == hint) continue
+            if (seen.add(core(clean).lowercase())) lines += clean
+        }
+        return lines
+    }
+
+    /**
      * 시간형 마감 문자열("18:00", "오후 6시 30분", "2026-12-16 14:30" 등)을 epoch millis로 변환한다.
      * 시각 정보가 없으면 null을 반환한다.
      */

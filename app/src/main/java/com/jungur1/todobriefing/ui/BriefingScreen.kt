@@ -223,17 +223,8 @@ fun BriefingScreen(
         tomorrowEvents.isNotEmpty() -> "내일 일정 · " + tomorrowEvents.minBy { it.startMillis }.title
         else -> ""
     }
-    val focusLines = remember(todos, events, nowMillis, syncedSnapshot.summaryLines) {
-        val due = BriefingEngine.findImminentDueTodo(todos, nowMillis)
-        val ongoing = events.firstOrNull { !it.isAllDay && it.startMillis <= nowMillis && nowMillis < it.endMillis }
-        val preferred = listOfNotNull(
-            due?.let { (task, at) -> (if (at < nowMillis) "마감 지남" else "마감 임박") + " · " + task.title },
-            ongoing?.let { "진행 중 · " + it.title },
-            syncedSnapshot.summaryLines.firstOrNull { it.isNotBlank() }?.trim(),
-            todos.firstOrNull { !it.isDone && it.isPriority }?.title
-        )
-        BriefingEngine.buildKeyThreeLines(todos, events, nowMillis, preferred + syncedSnapshot.summaryLines + todos.filterNot { it.isDone }.map { it.title })
-            .filterNot { line -> line == headerHint || preferred.any { line.endsWith(" · $it") } }
+    val focusLines = remember(todos, events, nowMillis, syncedSnapshot.summaryLines, headerHint) {
+        BriefingEngine.buildFocusLines(todos, events, nowMillis, syncedSnapshot.summaryLines, headerHint)
     }
     val orderedSections = remember(settings.homeSectionOrder) {
         HomeSection.normalizeOrder(settings.homeSectionOrder)

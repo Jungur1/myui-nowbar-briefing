@@ -22,6 +22,28 @@ import org.junit.Test
 
 class BriefingEngineTest {
     @Test
+    fun focusLines_keepSpecificLineAndSkipCountsAndHeader() {
+        val h = 60L * 60_000L
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 15, 0, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val todos = listOf(
+            BriefingTodo("1", "기획안 제출", isPriority = true, due = "15:20", createdAt = 1),
+            BriefingTodo("2", "메일 답장", createdAt = 2),
+            BriefingTodo("3", "끝난 일", isDone = true, createdAt = 3)
+        )
+        val meeting = CalendarEvent(1L, "실험실 미팅", now - h, now + h)
+        val lines = BriefingEngine.buildFocusLines(todos, listOf(meeting), now, listOf("기획안 제출"), "다음 일정 · 16:00 세미나")
+        assertEquals(listOf("마감 임박 · 기획안 제출", "진행 중 · 실험실 미팅", "메일 답장"), lines)
+        assertTrue(lines.none { "남은" in it || "다음 일정" in it })
+
+        val single = BriefingEngine.buildFocusLines(listOf(BriefingTodo("2", "메일 답장")), emptyList(), now)
+        assertEquals(listOf("메일 답장"), single)
+        assertTrue(BriefingEngine.buildFocusLines(listOf(BriefingTodo("3", "끝", isDone = true)), emptyList(), now).isEmpty())
+        assertTrue(BriefingEngine.buildFocusLines(emptyList(), emptyList(), now, listOf("다음 일정 · 16:00 세미나"), "다음 일정 · 16:00 세미나").isEmpty())
+    }
+
+    @Test
     fun liveWindowsRespectBoundariesAndMergeOverlaps() {
         val m = 60_000L
         val event = CalendarEvent(1L, "회의", 30*m, 60*m)
