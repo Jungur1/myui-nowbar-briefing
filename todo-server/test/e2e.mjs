@@ -62,7 +62,9 @@ check(init.data.result?.serverInfo?.name === "todo-briefing", "initialize", init
 const notif = await call("/mcp", { method: "POST", body: { jsonrpc: "2.0", method: "notifications/initialized" } });
 check(notif.status === 202, "알림은 202");
 const tl = await rpc("tools/list", {});
-check(tl.data.result?.tools?.length === 5, "도구 5개", tl.data.result?.tools?.map((t) => t.name));
+const names = tl.data.result?.tools?.map(t => t.name) ?? [];
+check(["list_todos","add_todo","update_todo","complete_todo","delete_todo","get_journal","set_journal"]
+  .every(name => names.includes(name)), "할 일·일기 도구 7개", names);
 check((await call("/mcp", { method: "GET" })).status === 405, "GET /mcp 는 405");
 
 console.log("MCP 쓰기·읽기");
