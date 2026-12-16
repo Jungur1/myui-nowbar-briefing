@@ -6,7 +6,7 @@ compatibility_date = "2026-12-01"
 [[d1_databases]]
 binding = "DB"
 database_name = "todo-mcp"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "0d8d2d07-6824-416b-a016-a08719fe056b"
 migrations_dir = "migrations"
 
 [vars]
