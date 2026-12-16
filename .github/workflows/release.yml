@@ -311,9 +311,11 @@ jobs:
         if: steps.version.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 커밋 제목에 따옴표 등이 있어도 셸이 깨지지 않도록 환경 변수로 넘긴다.
+          RELEASE_TITLE: ${{ steps.version.outputs.release_title }}
         run: |
           gh release create "${{ steps.version.outputs.tag }}" \
             "dist/todo-briefing-${{ steps.version.outputs.tag }}.apk" \
-            --title "${{ steps.version.outputs.release_title }}" \
+            --title "$RELEASE_TITLE" \
             --notes-file dist/release-notes.md \
             --latest
