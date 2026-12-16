@@ -706,6 +706,7 @@ class BriefingStore(private val context: Context) {
                 }
                 put("createdAt", todo.createdAt)
                 put("list", todo.listName)
+                put("reminder", JSONArray(todo.reminder))
                 if (!todo.date.isNullOrBlank()) {
                     put("date", todo.date)
                 }
@@ -735,7 +736,10 @@ class BriefingStore(private val context: Context) {
                             isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                             date = obj.optString("date").trim().ifEmpty { null },
-                            listName = obj.optString("list").trim().ifEmpty { null }
+                            reminder = obj.optJSONArray("reminder")?.let { times ->
+                            List(times.length()) { times.optString(it) }
+                        }.orEmpty(),
+                        listName = obj.optString("list").trim().ifEmpty { null }
                         )
                     )
                 }

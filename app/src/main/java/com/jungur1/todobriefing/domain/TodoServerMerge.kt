@@ -82,6 +82,7 @@ object TodoServerMerge {
                 due = remote.due,
                 isDailyRoutine = remote.isDailyRoutine,
                 listName = remote.listName,
+                reminder = remote.reminder,
                 date = remote.date ?: item.date
             )
             newBase[item.id] = fingerprint(remote)

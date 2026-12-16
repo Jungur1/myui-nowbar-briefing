@@ -353,6 +353,7 @@ object BriefingScheduler {
                 }
                 is TodoServerOutcome.Error -> store.recordTodoServerStatus(outcome.message, failed = true)
             }
+            if (outcome is TodoServerOutcome.Success) TodoReminderReceiver.schedule(appContext, store.getState().todos)
             outcome
         }
     }
@@ -396,6 +397,7 @@ object BriefingScheduler {
         if (includeExternalSync) {
             runCatching { syncExternalBriefing(appContext, forceManual = false) }
         }
+        TodoReminderReceiver.schedule(appContext, store.getState().todos)
         runCatching { syncTodoServer(appContext) }
 
         val state = store.getState()

@@ -1,7 +1,11 @@
 # 투두브리핑 전용 투두 서버 (todo-mcp)
 
 투두브리핑 앱의 할 일을 담는 개인 서버. 뮤이·요이 같은 AI는 **MCP**로, 앱은 **REST 동기화**로 같은 데이터를 읽고 쓴다.
-Cloudflare Worker + D1(SQLite). 커뮤니티 기능 없음. 투두메이트 데이터 이전은 아직 안 함.
+Cloudflare Worker + D1(SQLite). 커뮤니티 기능 없음. 알림은 D1 0002 마이그레이션 적용 후 배포한다.
+
+REST·MCP reminder는 서울 YYYY-MM-DD HH:MM 문자열 또는 최대 32개 배열로 입력한다. 응답은 배열 또는 null이며 null로 해제한다. 반복 항목도 지정한 날짜에만 울린다.
+앱은 includeReminders=true로 미래 알림을 받아 예약한다. 일반 항목 수정 시 서버 알림은 보존한다.
+node backfill-reminders.mjs <표파일> <예상건수> 명령은 날짜·제목이 전부 하나씩 일치할 때만 기존 알림에 병합하는 SQL을 출력한다. 출력에는 개인 일정이 포함되므로 저장소 밖에서 관리한다.
 
 ## 구성
 | 경로 | 쓰는 쪽 | 설명 |

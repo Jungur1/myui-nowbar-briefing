@@ -12,7 +12,8 @@ data class BriefingTodo(
     val createdAt: Long = System.currentTimeMillis(),
     /** 할 일을 하는 날(YYYY-MM-DD). 전용 투두 서버와 맞출 때 쓴다. 옛 데이터는 null. */
     val date: String? = null,
-    val listName: String? = null
+    val listName: String? = null,
+    val reminder: List<String> = emptyList()
 )
 
 data class DailyCompletionRecord(

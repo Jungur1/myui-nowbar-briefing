@@ -62,6 +62,7 @@ object TodoServerClient {
         }
         return JSONObject().apply {
             put("today", today)
+            put("includeReminders", true)
             put("upserts", upserts)
             put("deletes", JSONArray(push.deletes))
         }
@@ -86,6 +87,9 @@ object TodoServerClient {
                         isDailyRoutine = obj.optBoolean("routine", false),
                         createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
                         date = obj.optString("date").trim().ifEmpty { null },
+                        reminder = obj.optJSONArray("reminder")?.let { times ->
+                            List(times.length()) { times.optString(it) }
+                        }.orEmpty(),
                         listName = obj.optString("list").takeUnless { obj.isNull("list") }?.trim()?.ifEmpty { null }
                     )
                 )

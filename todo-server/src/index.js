@@ -47,6 +47,16 @@ function cleanDate(v, field) {
   return v.trim();
 }
 
+function cleanReminder(value) {
+  if (value == null) return value;
+  const times = Array.isArray(value) ? value : [value];
+  if (times.length > 32 || times.some(t => typeof t !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}[ T]([01]\d|2[0-3]):[0-5]\d$/.test(t) || !isValidDate(t.slice(0, 10)))) {
+    throw new HttpError(400, "reminder: 서울 YYYY-MM-DD HH:MM, 최대 32개");
+  }
+  return times.length ? JSON.stringify([...new Set(times.map(t => t.replace("T", " ")))].sort()) : null;
+}
+
 function cleanDue(v) {
   if (v === undefined) return undefined;
   if (v === null || (typeof v === "string" && v.trim() === "")) return null;
@@ -110,6 +120,7 @@ function rowToTodo(row, viewDate) {
     done,
     priority: row.priority === 1,
     date: row.date,
+    reminder: row.reminder ? JSON.parse(row.reminder) : null,
     due: row.due ?? null,
     routine,
     list: row.list ?? null,
@@ -253,10 +264,10 @@ export class TodoRepo {
     if (existing) await this.db.prepare("DELETE FROM todos WHERE id = ?").bind(id).run();
     await this.db
       .prepare(
-        `INSERT INTO todos (id, title, done, priority, date, due, routine, list, memo, completed_on, created_at, updated_at, updated_by, deleted)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+        `INSERT INTO todos (id, title, done, priority, date, due, reminder, routine, list, memo, completed_on, created_at, updated_at, updated_by, deleted)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
       )
-      .bind(id, title, done && !routine ? 1 : 0, priority ? 1 : 0, date, due, routine ? 1 : 0, list, memo, done ? (isValidDate(input.doneOn) ? input.doneOn : today) : null, createdAt, now, actor)
+      .bind(id, title, done && !routine ? 1 : 0, priority ? 1 : 0, date, due, cleanReminder(input.reminder) ?? null, routine ? 1 : 0, list, memo, done ? (isValidDate(input.doneOn) ? input.doneOn : today) : null, createdAt, now, actor)
       .run();
     return this.get(id, today);
   }
@@ -279,6 +290,7 @@ export class TodoRepo {
     }
     const date = cleanDate(patch.date, "date");
     if (date !== undefined) put("date", date);
+    if (patch.reminder !== undefined) put("reminder", cleanReminder(patch.reminder));
     const due = cleanDue(patch.due);
     if (due !== undefined) put("due", due);
     const priority = cleanBool(patch.priority, "priority");
@@ -327,7 +339,7 @@ export class TodoRepo {
    * 앱 동기화: 앱에서 바뀐 항목(upserts)과 지운 항목(deletes)을 반영하고,
    * 앱이 오늘 보여 줄 목록(오늘 날짜 + 지난 미완료 + 오늘 완료 + 반복)을 돌려준다.
    */
-  async syncFromApp({ today, upserts = [], deletes = [] }, actor) {
+  async syncFromApp({ today, includeReminders = false, upserts = [], deletes = [] }, actor) {
     const day = today && isValidDate(today) ? today : this.today();
     if (!Array.isArray(upserts) || !Array.isArray(deletes)) throw new HttpError(400, "upserts·deletes는 배열이어야 해요.");
     if (upserts.length + deletes.length > MAX_SYNC_ITEMS) throw new HttpError(413, "한 번에 보낼 수 있는 항목 수를 넘었어요.");
@@ -340,6 +352,7 @@ export class TodoRepo {
           title: item.title,
           priority: item.priority,
           routine: item.routine,
+          reminder: item.reminder,
           due: item.due === undefined ? undefined : item.due,
           done: item.done,
           doneOn: day,
@@ -369,10 +382,10 @@ export class TodoRepo {
     const { results } = await this.db
       .prepare(
         `SELECT * FROM todos WHERE deleted = 0 AND (
-           (date <= ? AND done = 0) OR date = ? OR completed_on = ? OR (routine = 1 AND date <= ?)
+           (? = 1 AND reminder IS NOT NULL AND done = 0) OR (date <= ? AND done = 0) OR date = ? OR completed_on = ? OR (routine = 1 AND date <= ?)
          ) ORDER BY created_at ASC LIMIT 500`,
       )
-      .bind(day, day, day, day)
+      .bind(includeReminders === true ? 1 : 0, day, day, day, day)
       .all();
     return { today: day, serverTime: Date.now(), applied, todos: results.map((r) => rowToTodo(r, day)) };
   }
@@ -409,6 +422,7 @@ const TOOLS = [
       properties: {
         title: { type: "string", description: "할 일 제목 (200자 이하)" },
         date: { type: "string", description: "하는 날 YYYY-MM-DD (기본 오늘)" },
+        reminder: { type: ["array", "string", "null"], items: { type: "string" }, description: "서울 YYYY-MM-DD HH:MM 한 개 또는 배열, null 해제" },
         due: { type: "string", description: "마감 YYYY-MM-DD 또는 YYYY-MM-DD HH:MM" },
         priority: { type: "boolean", description: "중요(별표)" },
         routine: { type: "boolean", description: "매일 반복" },
@@ -428,6 +442,7 @@ const TOOLS = [
         id: { type: "string" },
         title: { type: "string" },
         date: { type: "string" },
+        reminder: { type: ["array", "string", "null"], items: { type: "string" }, description: "서울 YYYY-MM-DD HH:MM 한 개 또는 배열, null 해제" },
         due: { type: ["string", "null"] },
         priority: { type: "boolean" },
         routine: { type: "boolean" },
