@@ -375,7 +375,7 @@ object BriefingEngine {
         val autoBody = when {
             nextEvent != null && nextTodo != null -> {
                 val timeTag = if (nextEvent.isAllDay) "종일" else formatTimeHm(nextEvent.startMillis)
-                "다음 $timeTag ${nextEvent.title} · 할 일: ${nextTodo.title}"
+                "다음 $timeTag ${nextEvent.title}\n할 일: ${nextTodo.title}"
             }
             nextTodo != null -> "다음 할 일: ${nextTodo.title}"
             nextEvent != null -> {
