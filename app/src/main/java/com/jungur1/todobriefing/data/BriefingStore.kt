@@ -83,7 +83,16 @@ class BriefingStore(private val context: Context) {
         val MORNING_ALARM_PLAY_SOUND = booleanPreferencesKey("morning_alarm_play_sound")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
+        val TODO_TOMBSTONES_JSON = stringPreferencesKey("todo_tombstones_json")
     }
+
+    companion object {
+        /** 삭제 툼스톤 보관 기간. 뮤이가 미완료 할 일을 며칠 이월해도 되살아나지 않게 넉넉히 둔다. */
+        const val TOMBSTONE_TTL_MILLIS = 7L * 24 * 60 * 60 * 1000
+    }
+
+    /** 삭제 직후 되돌리기에 쓰는 정보: 지운 항목과 원래 위치. */
+    data class DeletedTodo(val todo: BriefingTodo, val index: Int)
 
     val stateFlow: Flow<StoredBriefingState> = context.briefingDataStore.data.map { prefs ->
         decodeState(prefs)
@@ -211,13 +220,26 @@ class BriefingStore(private val context: Context) {
         }
     }
 
-    suspend fun deleteTodo(id: String) {
-        val today = BriefingEngine.formatTodayDateKey()
+    /**
+     * 할 일을 지우고 툼스톤(삭제 키 목록)을 남긴다. 연동 할 일이 다음 동기화 때 되살아나지 않게 한다.
+     * 되돌리기용으로 지운 항목과 위치를 돌려준다.
+     */
+    suspend fun deleteTodo(id: String, nowMillis: Long = System.currentTimeMillis()): DeletedTodo? {
+        var deleted: DeletedTodo? = null
         context.briefingDataStore.edit { prefs ->
-            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).filterNot { it.id == id }
-            prefs[Keys.TODOS_JSON] = encodeTodos(list)
-            syncTodayHistoryInPrefs(prefs, today, list)
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val index = list.indexOfFirst { it.id == id }
+            if (index < 0) return@edit
+            val target = list[index]
+            deleted = DeletedTodo(target, index)
+            val remaining = list.filterNot { it.id == id }
+            prefs[Keys.TODOS_JSON] = encodeTodos(remaining)
+            syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), remaining)
+            val tombstones = pruneTombstones(decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()), nowMillis)
+            BriefingEngine.todoTombstoneKeys(target.id, target.title).forEach { tombstones[it] = nowMillis }
+            prefs[Keys.TODO_TOMBSTONES_JSON] = encodeTombstones(tombstones)
         }
+        return deleted
     }
 
     /**
@@ -237,9 +259,71 @@ class BriefingStore(private val context: Context) {
             } else {
                 currentList.filterNot { it.id in discardIds }
             }
+            // 버린 연동 할 일도 다음 동기화 때 되살아나지 않게 툼스톤을 남긴다.
+            if (discardIds.isNotEmpty()) {
+                val tombstones = pruneTombstones(decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()), nowMillis)
+                currentList.filter { it.id in discardIds }.forEach { todo ->
+                    BriefingEngine.todoTombstoneKeys(todo.id, todo.title).forEach { tombstones[it] = nowMillis }
+                }
+                prefs[Keys.TODO_TOMBSTONES_JSON] = encodeTombstones(tombstones)
+            }
             prefs[Keys.TODOS_JSON] = encodeTodos(remaining)
             prefs[Keys.DAY_CLOSED_DATE] = today
         }
+    }
+
+    /** 삭제 되돌리기: 원래 위치에 다시 넣고 툼스톤을 지운다. */
+    suspend fun restoreTodo(deleted: DeletedTodo) {
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).toMutableList()
+            if (list.none { it.id == deleted.todo.id }) {
+                list.add(deleted.index.coerceIn(0, list.size), deleted.todo)
+                prefs[Keys.TODOS_JSON] = encodeTodos(list)
+                syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(), list)
+            }
+            val tombstones = decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty())
+            BriefingEngine.todoTombstoneKeys(deleted.todo.id, deleted.todo.title).forEach { tombstones.remove(it) }
+            prefs[Keys.TODO_TOMBSTONES_JSON] = encodeTombstones(tombstones)
+        }
+    }
+
+    /**
+     * 제목·마감 편집. 연동 할 일의 제목을 바꾸면 옛 제목으로 다시 들어오는 항목이
+     * 중복으로 생기지 않도록 옛 제목 키를 툼스톤에 남긴다.
+     */
+    suspend fun editTodo(id: String, title: String, due: String?, nowMillis: Long = System.currentTimeMillis()) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return
+        val cleanDue = due?.trim()?.ifEmpty { null }
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val target = list.firstOrNull { it.id == id } ?: return@edit
+            val updated = list.map { if (it.id == id) it.copy(title = cleanTitle, due = cleanDue) else it }
+            prefs[Keys.TODOS_JSON] = encodeTodos(updated)
+            syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), updated)
+            if (!target.title.trim().equals(cleanTitle, ignoreCase = true)) {
+                val tombstones = pruneTombstones(decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()), nowMillis)
+                BriefingEngine.todoTombstoneKeys(null, target.title).forEach { tombstones[it] = nowMillis }
+                // 새 제목이 예전에 지운 제목과 같으면 그 툼스톤은 풀어 준다.
+                BriefingEngine.todoTombstoneKeys(null, cleanTitle).forEach { tombstones.remove(it) }
+                prefs[Keys.TODO_TOMBSTONES_JSON] = encodeTombstones(tombstones)
+            }
+        }
+    }
+
+    /** 특정 할 일의 완료 상태를 지정한다. 바뀐 항목을 돌려준다(없거나 이미 그 상태면 null). */
+    suspend fun setTodoDone(id: String, done: Boolean): BriefingTodo? {
+        var changed: BriefingTodo? = null
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val target = list.firstOrNull { it.id == id } ?: return@edit
+            if (target.isDone == done) return@edit
+            changed = target.copy(isDone = done)
+            val updated = list.map { if (it.id == id) it.copy(isDone = done) else it }
+            prefs[Keys.TODOS_JSON] = encodeTodos(updated)
+            syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(), updated)
+        }
+        return changed
     }
 
     suspend fun completeNextIncompleteTodo(): BriefingTodo? {
@@ -327,12 +411,15 @@ class BriefingStore(private val context: Context) {
     ) {
         context.briefingDataStore.edit { prefs ->
             val currentTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            val tombstones = pruneTombstones(decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()), nowMillis)
             val mergedTodos = BriefingEngine.mergeTodos(
                 existing = currentTodos,
                 incoming = parsed.todos,
-                nowMillis = nowMillis
+                nowMillis = nowMillis,
+                tombstones = tombstones.keys
             )
             prefs[Keys.TODOS_JSON] = encodeTodos(mergedTodos)
+            prefs[Keys.TODO_TOMBSTONES_JSON] = encodeTombstones(tombstones)
             val snapshot = SyncedBriefingSnapshot(
                 date = parsed.date,
                 sourceLabel = parsed.sourceLabel,
@@ -462,6 +549,27 @@ class BriefingStore(private val context: Context) {
                 createdAt = nowMillis + 2
             )
         )
+    }
+
+    private fun pruneTombstones(tombstones: MutableMap<String, Long>, nowMillis: Long): MutableMap<String, Long> {
+        tombstones.entries.removeAll { nowMillis - it.value > TOMBSTONE_TTL_MILLIS }
+        return tombstones
+    }
+
+    private fun encodeTombstones(tombstones: Map<String, Long>): String {
+        return JSONObject().apply {
+            tombstones.forEach { (key, at) -> put(key, at) }
+        }.toString()
+    }
+
+    private fun decodeTombstones(json: String): MutableMap<String, Long> {
+        if (json.isBlank()) return mutableMapOf()
+        return runCatching {
+            val obj = JSONObject(json)
+            val map = mutableMapOf<String, Long>()
+            obj.keys().forEach { key -> map[key] = obj.optLong(key, 0L) }
+            map
+        }.getOrDefault(mutableMapOf())
     }
 
     private fun encodeTodos(todos: List<BriefingTodo>): String {

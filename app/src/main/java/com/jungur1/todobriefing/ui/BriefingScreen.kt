@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Umbrella
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -63,8 +63,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -134,6 +138,7 @@ fun BriefingScreen(
     onToggleTodo: (String) -> Unit,
     onTogglePriority: (String) -> Unit,
     onDeleteTodo: (String) -> Unit,
+    onEditTodo: (id: String, title: String, due: String?) -> Unit,
     onAddTodo: (String, Boolean, String?, Boolean) -> Unit,
     onAddBulkTodos: (String) -> Unit,
     onCloseOutDay: (Set<String>) -> Unit = {},
@@ -145,6 +150,7 @@ fun BriefingScreen(
     var addSheetInitialText by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
     var todoExpanded by remember { mutableStateOf(false) }
+    var editingTodo by remember { mutableStateOf<BriefingTodo?>(null) }
 
     LaunchedEffect(quickCaptureRequest?.id) {
         if (quickCaptureRequest != null) {
@@ -354,37 +360,7 @@ fun BriefingScreen(
             }
         }
 
-        // 1-1. 비 예보 시 우산 안내 (날씨 카드 표시 여부와 무관하게 브리핑에 포함)
-        timeCopy.umbrellaLine?.let { umbrella ->
-            item(key = "umbrella") {
-                GlassCard(
-                    palette = palette,
-                    reduceTransparency = reduceTransparency,
-                    cornerRadius = 18.dp,
-                    contentPadding = 12.dp
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Umbrella,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = kw(umbrella),
-                            color = palette.textPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            lineHeight = 19.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-        }
+        // 1-1. 우산 안내는 헤드라인 아래 보조 문장 한 줄로만 보여준다(중복 카드 제거).
 
         // 2. 권한/승격 미충족 시에만 노출되는 1줄 경고 배너
         if (needsSetupWarning) {
@@ -591,7 +567,14 @@ fun BriefingScreen(
                             onToggleTodo(id)
                         },
                         onTogglePriority = onTogglePriority,
-                        onDeleteTodo = onDeleteTodo
+                        onDeleteTodo = { id ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDeleteTodo(id)
+                        },
+                        onLongPressTodo = { todo ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            editingTodo = todo
+                        }
                     )
                 }
 
@@ -601,7 +584,7 @@ fun BriefingScreen(
                             Text(
                                 text = kw(
                                     when {
-                                        weather?.isRainExpected() == true -> "비 소식이 있습니다. 나갈 때 우산을 챙기세요."
+                                        weather?.isRainExpected() == true -> "오늘은 비 소식이 있습니다."
                                         weather?.isSnowExpected() == true -> "눈 소식이 있습니다. 미끄럼에 조심하세요."
                                         weather != null -> "오늘 날씨를 확인해 보세요."
                                         else -> "날씨 정보를 불러오는 중입니다."
@@ -677,6 +660,17 @@ fun BriefingScreen(
                 }
             }
         }
+    }
+
+    editingTodo?.let { target ->
+        EditTodoBottomSheet(
+            todo = target,
+            onDismiss = { editingTodo = null },
+            onSave = { title, due ->
+                onEditTodo(target.id, title, due)
+                editingTodo = null
+            }
+        )
     }
 
     if (showAddSheet) {
@@ -955,7 +949,8 @@ private fun LazyListScope.todoSectionItems(
     onOpenAddSheet: () -> Unit,
     onToggleTodo: (String) -> Unit,
     onTogglePriority: (String) -> Unit,
-    onDeleteTodo: (String) -> Unit
+    onDeleteTodo: (String) -> Unit,
+    onLongPressTodo: (BriefingTodo) -> Unit
 ) {
     item(key = "todo_header") {
         Row(
@@ -1029,119 +1024,151 @@ private fun LazyListScope.todoSectionItems(
         val sortedTodos = todos.sortedBy { it.isDone }
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
         items(visibleTodos, key = { it.id }) { todo ->
-            GlassCard(
-                palette = palette,
-                reduceTransparency = reduceTransparency,
-                cornerRadius = if (compact) 16.dp else 20.dp,
-                contentPadding = if (compact) 9.dp else 12.dp
+            // 스와이프(좌·우 어느 쪽이든)로 삭제, 길게 누르면 편집 시트.
+            val dismissState = rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    if (value != SwipeToDismissBoxValue.Settled) {
+                        onDeleteTodo(todo.id)
+                        true
+                    } else {
+                        false
+                    }
+                },
+                positionalThreshold = { distance -> distance * 0.4f }
+            )
+            SwipeToDismissBox(
+                state = dismissState,
+                backgroundContent = {
+                    val alignRight = dismissState.dismissDirection == SwipeToDismissBoxValue.EndToStart
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(if (compact) 16.dp else 20.dp))
+                            .background(palette.danger.copy(alpha = 0.85f))
+                            .padding(horizontal = 20.dp),
+                        contentAlignment = if (alignRight) Alignment.CenterEnd else Alignment.CenterStart
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("삭제", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onToggleTodo(todo.id) },
-                    verticalAlignment = Alignment.Top
+                GlassCard(
+                    palette = palette,
+                    reduceTransparency = reduceTransparency,
+                    cornerRadius = if (compact) 16.dp else 20.dp,
+                    contentPadding = if (compact) 9.dp else 12.dp
                 ) {
-                    Icon(
-                        imageVector = if (todo.isDone) {
-                            Icons.Rounded.CheckCircle
-                        } else {
-                            Icons.Rounded.RadioButtonUnchecked
-                        },
-                        contentDescription = if (todo.isDone) "완료됨" else "미완료",
-                        tint = if (todo.isDone) palette.success else palette.accent,
-                        modifier = Modifier.size(if (compact) 21.dp else 24.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = kw(todo.title),
-                            color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
-                            fontSize = if (compact) 14.sp else 15.sp,
-                            fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
-                            textDecoration = if (todo.isDone) TextDecoration.LineThrough else TextDecoration.None
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClickLabel = "완료 전환",
+                                onLongClickLabel = "제목·마감 편집",
+                                onClick = { onToggleTodo(todo.id) },
+                                onLongClick = { onLongPressTodo(todo) }
+                            ),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = if (todo.isDone) {
+                                Icons.Rounded.CheckCircle
+                            } else {
+                                Icons.Rounded.RadioButtonUnchecked
+                            },
+                            contentDescription = if (todo.isDone) "완료됨" else "미완료",
+                            tint = if (todo.isDone) palette.success else palette.accent,
+                            modifier = Modifier.size(if (compact) 21.dp else 24.dp)
                         )
-                        if (todo.isDailyRoutine || !todo.due.isNullOrBlank()) {
-                            val dueMillis = BriefingEngine.parseDueTimeMillis(todo.due, nowMillis)
-                            val isOverdue = !todo.isDone && dueMillis != null && dueMillis < nowMillis
-                            val isSoon = !todo.isDone && dueMillis != null &&
-                                (dueMillis - nowMillis) in 0..(BriefingEngine.DUE_SOON_WINDOW_MINUTES * 60_000L)
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (todo.isDailyRoutine) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Repeat,
-                                            contentDescription = "매일 반복",
-                                            tint = if (todo.isDone) palette.textSecondary else palette.accent,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "매일 루틴",
-                                            color = if (todo.isDone) palette.textSecondary else palette.accent,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = kw(todo.title),
+                                color = if (todo.isDone) palette.textSecondary else palette.textPrimary,
+                                fontSize = if (compact) 14.sp else 15.sp,
+                                fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
+                                textDecoration = if (todo.isDone) TextDecoration.LineThrough else TextDecoration.None
+                            )
+                            if (todo.isDailyRoutine || !todo.due.isNullOrBlank()) {
+                                val dueMillis = BriefingEngine.parseDueTimeMillis(todo.due, nowMillis)
+                                val isOverdue = !todo.isDone && dueMillis != null && dueMillis < nowMillis
+                                val isSoon = !todo.isDone && dueMillis != null &&
+                                    (dueMillis - nowMillis) in 0..(BriefingEngine.DUE_SOON_WINDOW_MINUTES * 60_000L)
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (todo.isDailyRoutine) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Repeat,
+                                                contentDescription = "매일 반복",
+                                                tint = if (todo.isDone) palette.textSecondary else palette.accent,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = "매일 루틴",
+                                                color = if (todo.isDone) palette.textSecondary else palette.accent,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
                                     }
-                                }
-                                if (!todo.due.isNullOrBlank()) {
-                                    val dueColor = when {
-                                        todo.isDone -> palette.textSecondary
-                                        isOverdue -> palette.danger
-                                        isSoon -> palette.warning
-                                        else -> palette.accent
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Schedule,
-                                            contentDescription = "마감 시각",
-                                            tint = dueColor,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = when {
-                                                isOverdue -> "마감 지남 · ${todo.due}"
-                                                isSoon -> "임박 · ${todo.due}"
-                                                else -> "마감 ${todo.due}"
-                                            },
-                                            color = dueColor,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isOverdue || isSoon) FontWeight.Bold else FontWeight.Medium
-                                        )
+                                    if (!todo.due.isNullOrBlank()) {
+                                        val dueColor = when {
+                                            todo.isDone -> palette.textSecondary
+                                            isOverdue -> palette.danger
+                                            isSoon -> palette.warning
+                                            else -> palette.accent
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Schedule,
+                                                contentDescription = "마감 시각",
+                                                tint = dueColor,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = when {
+                                                    isOverdue -> "마감 지남 · ${todo.due}"
+                                                    isSoon -> "임박 · ${todo.due}"
+                                                    else -> "마감 ${todo.due}"
+                                                },
+                                                color = dueColor,
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isOverdue || isSoon) FontWeight.Bold else FontWeight.Medium
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    IconButton(
-                        onClick = { onTogglePriority(todo.id) },
-                        modifier = Modifier.size(if (compact) 30.dp else 34.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (todo.isPriority) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                            contentDescription = "우선 지정",
-                            tint = if (todo.isPriority) palette.warning else palette.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDeleteTodo(todo.id) },
-                        modifier = Modifier.size(if (compact) 30.dp else 34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "삭제",
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        IconButton(
+                            onClick = { onTogglePriority(todo.id) },
+                            modifier = Modifier.size(if (compact) 30.dp else 34.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (todo.isPriority) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = "우선 지정",
+                                tint = if (todo.isPriority) palette.warning else palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1583,6 +1610,61 @@ private fun AddTodoBottomSheet(
                 }
             }
 
+            Spacer(modifier = Modifier.height(24.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditTodoBottomSheet(
+    todo: BriefingTodo,
+    onDismiss: () -> Unit,
+    onSave: (title: String, due: String?) -> Unit
+) {
+    var title by remember(todo.id) { mutableStateOf(todo.title) }
+    var due by remember(todo.id) { mutableStateOf(todo.due.orEmpty()) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = "할 일 편집",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("제목") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OutlinedTextField(
+                value = due,
+                onValueChange = { due = it },
+                label = { Text("마감 (예: 18:00, 12/20 23:59)") },
+                singleLine = true,
+                trailingIcon = if (due.isNotEmpty()) {
+                    { TextButton(onClick = { due = "" }) { Text("지우기") } }
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { onSave(title, due) },
+                enabled = title.isNotBlank(),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("저장")
+            }
             Spacer(modifier = Modifier.height(24.dp))
         }
     }

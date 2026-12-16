@@ -203,6 +203,10 @@ class BriefingEngineTest {
             weather = rainyByFlag
         )
         assertEquals(line, morning.umbrellaLine)
+        // 우산 안내는 헤드라인 아래 보조 문장 한 줄에만 한 번 나온다.
+        val firstLine = morning.subtext.lines().first()
+        assertEquals(line, firstLine)
+        assertEquals(1, Regex("우산").findAll(morning.subtext).count())
     }
 
     @Test

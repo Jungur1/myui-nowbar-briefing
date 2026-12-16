@@ -260,5 +260,6 @@ data class BriefingPayload(
     val milestonePoints: List<Int>,
     val timeOfDaySlot: TimeOfDaySlot,
     val hideDetailsOnLockscreen: Boolean,
-    val nextTodoTitle: String?
+    val nextTodoTitle: String?,
+    val nextTodoId: String? = null
 )

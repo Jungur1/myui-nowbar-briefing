@@ -18,11 +18,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
@@ -32,7 +37,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.LineBreak
 import androidx.lifecycle.lifecycleScope
 import com.jungur1.todobriefing.data.BriefingStore
@@ -59,7 +66,9 @@ import com.jungur1.todobriefing.updater.GitHubReleaseUpdater
 import com.jungur1.todobriefing.updater.InstallLaunchOutcome
 import com.jungur1.todobriefing.updater.ReleaseInfo
 import com.jungur1.todobriefing.updater.UpdateCheckOutcome
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -73,6 +82,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private lateinit var store: BriefingStore
+    private val snackbarHostState = SnackbarHostState()
+    private var undoSnackbarJob: Job? = null
     private lateinit var secretStore: BriefingSyncSecretStore
 
     private var todayEventsState by mutableStateOf<List<CalendarEvent>>(emptyList())
@@ -279,8 +290,15 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onDeleteTodo = { id ->
                                     lifecycleScope.launch {
-                                        store.deleteTodo(id)
-                                        syncNow(forceIfDismissed = false)
+                                        val deleted = store.deleteTodo(id)
+                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        if (deleted != null) showDeleteUndoSnackbar(deleted)
+                                    }
+                                },
+                                onEditTodo = { id, title, due ->
+                                    lifecycleScope.launch {
+                                        store.editTodo(id, title, due)
+                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
                                     }
                                 },
                                 onAddTodo = { title, priority, due, isDailyRoutine ->
@@ -432,6 +450,12 @@ class MainActivity : ComponentActivity() {
                                 onBack = { currentScreen = AppScreen.BRIEFING }
                             )
                         }
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 12.dp)
+                        )
                     }
                 }
                 }
@@ -485,6 +509,25 @@ class MainActivity : ComponentActivity() {
                 pendingApkFile = null
                 updaterUiState = updaterUiState.copy(needsInstallPermission = false)
                 GitHubReleaseUpdater.launchApkInstaller(this@MainActivity, pending)
+            }
+        }
+    }
+
+    /** 삭제 직후 5초 동안 되돌리기 스낵바를 보여준다. 새로 지우면 이전 스낵바는 닫고 새로 띄운다. */
+    private fun showDeleteUndoSnackbar(deleted: BriefingStore.DeletedTodo) {
+        undoSnackbarJob?.cancel()
+        snackbarHostState.currentSnackbarData?.dismiss()
+        undoSnackbarJob = lifecycleScope.launch {
+            val result = withTimeoutOrNull(5_000L) {
+                snackbarHostState.showSnackbar(
+                    message = "'${deleted.todo.title}' 삭제됨",
+                    actionLabel = "되돌리기",
+                    duration = SnackbarDuration.Indefinite
+                )
+            }
+            if (result == SnackbarResult.ActionPerformed) {
+                store.restoreTodo(deleted)
+                syncNow(forceIfDismissed = false, includeExternalSync = false)
             }
         }
     }

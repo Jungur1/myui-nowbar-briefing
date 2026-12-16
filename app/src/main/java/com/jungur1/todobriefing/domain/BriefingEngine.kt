@@ -114,7 +114,8 @@ object BriefingEngine {
             else -> slot.greeting
         }
         val subline = when {
-            weather?.isRainExpected() == true || weather?.isSnowExpected() == true -> pickDailyPhrase(
+            // 우산 안내는 헤드라인 아래 이 한 줄에만 둔다(별도 카드·날씨 문구에서 중복 제거).
+            weather?.isRainExpected() == true || weather?.isSnowExpected() == true -> buildUmbrellaReminder(weather) ?: pickDailyPhrase(
                 listOf(
                     "잊지 말고 우산을 챙기세요.",
                     "나갈 때 우산 하나면 마음이 편해요.",
@@ -238,6 +239,30 @@ object BriefingEngine {
         return merged.sortedWith(compareBy<CalendarEvent> { it.isAllDay }.thenBy { it.startMillis })
     }
 
+    /** 삭제 툼스톤 키: id 기준 키와 제목 기준 키(피드에 id가 없는 항목 대비)를 함께 쓴다. */
+    fun todoTombstoneKeys(id: String?, title: String): List<String> {
+        val keys = mutableListOf<String>()
+        if (!id.isNullOrBlank()) keys += "id:$id"
+        val normalized = normalizeTodoTitle(title)
+        if (normalized.isNotEmpty()) keys += "title:$normalized"
+        return keys
+    }
+
+    fun isTombstoned(id: String?, title: String, tombstones: Set<String>): Boolean {
+        if (tombstones.isEmpty()) return false
+        return todoTombstoneKeys(id, title).any { it in tombstones }
+    }
+
+    private fun normalizeTodoTitle(title: String): String =
+        title.trim().lowercase().replace(Regex("\\s+"), " ")
+
+    /** 알림 버튼 문구용: 제목이 길면 잘라서 "○○ 완료"가 한 줄에 들어가게 한다. */
+    fun buildCompleteActionLabel(title: String, maxTitleLen: Int = 12): String {
+        val clean = title.trim().replace(Regex("\\s+"), " ")
+        val short = if (clean.length > maxTitleLen) clean.take(maxTitleLen).trimEnd() + "…" else clean
+        return "$short 완료"
+    }
+
     /**
      * 뮤이 브리핑에서 받은 할 일을 기존 할 일 목록과 병합한다.
      * 사용자가 이미 완료 체크한 항목(isDone = true)은 덮어쓰지 않고 보존한다.
@@ -245,7 +270,8 @@ object BriefingEngine {
     fun mergeTodos(
         existing: List<BriefingTodo>,
         incoming: List<SyncedBriefingTodo>,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        tombstones: Set<String> = emptySet()
     ): List<BriefingTodo> {
         if (incoming.isEmpty()) return existing
         val result = existing.toMutableList()
@@ -253,6 +279,8 @@ object BriefingEngine {
         for (item in incoming) {
             val cleanTitle = item.title.trim()
             if (cleanTitle.isEmpty()) continue
+            // 사용자가 앱에서 지운 할 일(툼스톤)은 다음 동기화 때 되살리지 않는다.
+            if (isTombstoned(item.id, cleanTitle, tombstones)) continue
             val matchIndex = result.indexOfFirst { cur ->
                 (!item.id.isNullOrBlank() && cur.id == item.id) ||
                     cur.title.trim().equals(cleanTitle, ignoreCase = true)
@@ -596,7 +624,8 @@ object BriefingEngine {
             milestonePoints = buildMilestonePoints(todos),
             timeOfDaySlot = slot,
             hideDetailsOnLockscreen = settings.hideDetailsOnLockscreen,
-            nextTodoTitle = nextTodo?.title
+            nextTodoTitle = nextTodo?.title,
+            nextTodoId = nextTodo?.id
         )
     }
 

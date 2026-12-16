@@ -55,6 +55,9 @@ object LiveBriefingNotifier {
     const val CHANNEL_ID_MORNING_SILENT = "todo_briefing_morning_silent"
     const val NOTIFICATION_ID = 1001
     const val MORNING_ALARM_NOTIFICATION_ID = 1002
+    const val UNDO_NOTIFICATION_ID = 1003
+    const val CHANNEL_ID_UNDO = "todo_briefing_undo"
+    const val UNDO_TIMEOUT_MILLIS = 5_000L
 
     private fun segmentColorsFor(slot: TimeOfDaySlot): Triple<Int, Int, Int> {
         return when (slot) {
@@ -123,6 +126,21 @@ object LiveBriefingNotifier {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
             manager.createNotificationChannel(morningChannel)
+        }
+
+        if (manager.getNotificationChannel(CHANNEL_ID_UNDO) == null) {
+            val undoChannel = NotificationChannel(
+                CHANNEL_ID_UNDO,
+                "완료 되돌리기",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "알림에서 할 일을 완료한 직후 5초 동안 되돌리기 버튼을 보여줍니다."
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(undoChannel)
         }
 
         if (manager.getNotificationChannel(CHANNEL_ID_MORNING_SILENT) == null) {
@@ -194,18 +212,20 @@ object LiveBriefingNotifier {
         }
 
         // 미완료 할 일이 있으면 알림에서 바로 완료 체크할 수 있는 인라인 액션 제공
+        // 버튼 문구에 끌 할 일 제목을 넣고("○○ 완료"), 그 항목 id를 실어 보낸다.
         if (!payload.nextTodoTitle.isNullOrBlank()) {
             val completeNextIntent = PendingIntent.getBroadcast(
                 context,
                 2002,
                 Intent(context, BriefingActionReceiver::class.java).apply {
-                    action = BriefingActionReceiver.ACTION_COMPLETE_NEXT_TODO
+                    action = BriefingActionReceiver.ACTION_COMPLETE_TODO
+                    payload.nextTodoId?.let { putExtra(BriefingActionReceiver.EXTRA_TODO_ID, it) }
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val action = Notification.Action.Builder(
                 null,
-                "다음 할 일 완료",
+                BriefingEngine.buildCompleteActionLabel(payload.nextTodoTitle),
                 completeNextIntent
             ).build()
             builder.addAction(action)
@@ -286,6 +306,38 @@ object LiveBriefingNotifier {
         )
     }
 
+    /** 알림에서 완료한 직후 5초 동안 보이는 되돌리기 알림. */
+    fun postUndoComplete(context: Context, todo: BriefingTodo) {
+        if (!hasNotificationPermission(context)) return
+        ensureChannel(context)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val undoIntent = PendingIntent.getBroadcast(
+            context,
+            2003,
+            Intent(context, BriefingActionReceiver::class.java).apply {
+                action = BriefingActionReceiver.ACTION_UNDO_COMPLETE
+                putExtra(BriefingActionReceiver.EXTRA_TODO_ID, todo.id)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = Notification.Builder(context, CHANNEL_ID_UNDO)
+            .setSmallIcon(R.drawable.ic_briefing_status)
+            .setContentTitle("${todo.title} 완료")
+            .setContentText("잘못 눌렀다면 5초 안에 되돌리세요.")
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(UNDO_TIMEOUT_MILLIS)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(Notification.Action.Builder(null, "되돌리기", undoIntent).build())
+            .build()
+        manager.notify(UNDO_NOTIFICATION_ID, notification)
+    }
+
+    fun cancelUndoComplete(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(UNDO_NOTIFICATION_ID)
+    }
+
     fun dismiss(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(NOTIFICATION_ID)
@@ -327,11 +379,8 @@ object LiveBriefingNotifier {
         val bigText = buildString {
             append(morningCopy.headline)
             append("\n")
+            // 우산 안내는 subtext 첫 줄(헤드라인 아래 한 줄)에 이미 들어 있어 따로 붙이지 않는다.
             append(morningCopy.subtext)
-            morningCopy.umbrellaLine?.let {
-                append("\n☂ ")
-                append(it)
-            }
             if (settings.showWeather && weather != null && weather.hasData()) {
                 append("\n\n날씨: ")
                 append(weather.formatCompactSummary())

@@ -211,6 +211,41 @@ class BriefingFeedParserTest {
     }
 
     @Test
+    fun mergeTodos_skipsTombstonedItemsByIdOrTitle() {
+        val existing = listOf(
+            BriefingTodo(id = "local-1", title = "남은 할 일", isDone = false, isPriority = false)
+        )
+        val incoming = listOf(
+            SyncedBriefingTodo(id = "t1", title = "지운 연동 할 일"),
+            SyncedBriefingTodo(id = null, title = "  제목으로   지운 할 일 "),
+            SyncedBriefingTodo(id = "t3", title = "새 할 일")
+        )
+        val tombstones = (
+            BriefingEngine.todoTombstoneKeys("t1", "지운 연동 할 일") +
+                BriefingEngine.todoTombstoneKeys("other-id", "제목으로 지운 할 일")
+            ).toSet()
+
+        val merged = BriefingEngine.mergeTodos(existing, incoming, nowMillis = 1000L, tombstones = tombstones)
+        assertEquals(listOf("남은 할 일", "새 할 일"), merged.map { it.title })
+    }
+
+    @Test
+    fun mergeTodos_withoutTombstonesStillResurrectsDeletedItem() {
+        // 툼스톤이 없으면(이전 동작) 지운 연동 할 일이 다시 생긴다 — 회귀 기준선
+        val incoming = listOf(SyncedBriefingTodo(id = "t1", title = "지운 연동 할 일"))
+        val merged = BriefingEngine.mergeTodos(emptyList(), incoming, nowMillis = 1000L)
+        assertEquals(1, merged.size)
+    }
+
+    @Test
+    fun completeActionLabel_usesTodoTitleAndTruncates() {
+        assertEquals("보고서 제출 완료", BriefingEngine.buildCompleteActionLabel("보고서 제출"))
+        val long = BriefingEngine.buildCompleteActionLabel("전자기학 과제 3번 문제 풀이 정리하기")
+        assertTrue(long.endsWith("… 완료"))
+        assertTrue(long.length <= 12 + "… 완료".length)
+    }
+
+    @Test
     fun mergeEvents_deduplicatesByTitleAndStartMinute() {
         val t1400 = 1_700_000_000_000L
         val calEvents = listOf(
