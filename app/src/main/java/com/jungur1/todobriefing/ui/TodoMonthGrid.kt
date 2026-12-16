@@ -37,7 +37,7 @@ import androidx.compose.ui.unit.sp
 import com.jungur1.todobriefing.domain.TodoCalendarDay
 import com.jungur1.todobriefing.domain.categoryName
 import com.jungur1.todobriefing.domain.todoMonth
-import com.jungur1.todobriefing.model.BriefingTodo
+import com.jungur1.todobriefing.domain.TodoIndex
 import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 import java.time.LocalDate
 import java.time.YearMonth
@@ -47,15 +47,16 @@ internal fun TodoMonthGrid(
     selectedDate: LocalDate,
     summary: org.json.JSONObject?,
     today: LocalDate,
-    todos: List<BriefingTodo>,
+    index: TodoIndex,
     palette: TimeGlassPalette,
     onSelect: (LocalDate) -> Unit
 ) {
     val month = YearMonth.from(selectedDate)
-    val days = remember(month, today, todos, summary, selectedDate) {
-        todoMonth(month, today, todos).map { local ->
+    val localDays = remember(month, today, index) { todoMonth(month, today, index) }
+    val days = remember(localDays, summary) {
+        localDays.map { local ->
             val key = local.date.toString()
-            if (summary == null || local.date == selectedDate ||
+            if (summary == null ||
                 kotlin.math.abs(local.date.toEpochDay() - today.toEpochDay()) <= 7) local
             else {
                 val day = summary.optJSONObject(key)
@@ -67,7 +68,7 @@ internal fun TodoMonthGrid(
             }
         }
     }
-    val colors = remember(todos, summary) {
+    val colors = remember(index, summary) {
         val result = mutableMapOf<String, Color>()
         summary?.keys()?.forEach { key ->
             val groups = summary.getJSONObject(key).getJSONObject("categories")
@@ -76,7 +77,7 @@ internal fun TodoMonthGrid(
                 result[name] = listTints.getOrNull(index) ?: listTints[name.hashCode() and 7]
             }
         }
-        todos.associateTo(result) { it.categoryName to it.tint() }
+        index.categories.values.associateTo(result) { it.categoryName to it.tint() }
     }
     val offset = days.first().date.dayOfWeek.value % 7
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -90,7 +91,8 @@ internal fun TodoMonthGrid(
         repeat((offset + days.size + 6) / 7) { week ->
             Row(Modifier.fillMaxWidth()) {
                 repeat(7) { column ->
-                    val day = days.getOrNull(week * 7 + column - offset)
+                    val position = week * 7 + column - offset
+                    val day = if (position == selectedDate.dayOfMonth - 1) localDays[position] else days.getOrNull(position)
                     if (day == null) Spacer(Modifier.weight(1f))
                     else DayCell(day, day.date == selectedDate, palette, colors, Modifier.weight(1f)) {
                         onSelect(day.date)

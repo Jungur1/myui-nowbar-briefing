@@ -112,7 +112,7 @@ import androidx.compose.ui.unit.sp
 import com.jungur1.todobriefing.LiveDiagnostics
 import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.domain.KoreanLineBreak
-import com.jungur1.todobriefing.domain.calendarTodosForDay
+import com.jungur1.todobriefing.domain.todoIndex
 import com.jungur1.todobriefing.domain.categoryName
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingTodo
@@ -141,7 +141,7 @@ data class QuickCaptureRequest(
 fun BriefingScreen(
     allTodos: List<BriefingTodo>,
     onMoveList: (Set<String>, String?, Int?) -> Unit,
-    scheduled: List<BriefingTodo>, todos: List<BriefingTodo>,
+    pendingDone: Map<String, Boolean>, scheduled: List<BriefingTodo>, todos: List<BriefingTodo>,
     events: List<CalendarEvent>,
     tomorrowEvents: List<CalendarEvent>,
     weather: WeatherInfo?,
@@ -206,7 +206,8 @@ fun BriefingScreen(
                 result.meta.days?.let { summary = it }
         }
     }
-    val dayItems = calendarTodosForDay(allTodos, selected, todayDateKey)
+    val index = remember(allTodos) { todoIndex(allTodos) }
+    val dayItems = remember(index, selected, todayDateKey) { index.day(selected, todayDateKey) }
 
 
     val dateLabel = remember(nowMillis) {
@@ -289,7 +290,7 @@ fun BriefingScreen(
                     TodoMonthGrid(
                         selectedDate = LocalDate.parse(selected), summary = summary,
                         today = LocalDate.parse(todayDateKey),
-                        todos = allTodos,
+                        index = index,
                         palette = palette,
                         onSelect = { selected = it.toString() }
                     )
@@ -674,7 +675,11 @@ fun BriefingScreen(
                             onMoveList(marked, name, color)
                             marked = emptySet()
                         },
-                        todos = if (todoExpanded) dayItems else todos,
+                        todos = (if (todoExpanded) dayItems else todos).let { visible ->
+                            if (pendingDone.isEmpty()) visible else visible.map { item ->
+                                pendingDone[item.id]?.let { item.copy(isDone = it) } ?: item
+                            }
+                        },
                         nowMillis = nowMillis,
                         expanded = todoExpanded,
                         onToggleExpanded = { todoExpanded = !todoExpanded },

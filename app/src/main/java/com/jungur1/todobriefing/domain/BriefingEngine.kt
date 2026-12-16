@@ -36,7 +36,7 @@ object BriefingEngine {
      * 진행률은 시간 기준이 아닌 할 일 완료율(%)로 자동 계산한다.
      */
     fun todosForDay(items: List<BriefingTodo>, day: String) = items.filter {
-        val date = it.date ?: formatTodayDateKey(it.createdAt)
+        val date = it.date ?: java.time.Instant.ofEpochMilli(it.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         if (date == "backlog") false else if (it.isDailyRoutine)
             date <= day && it.details.matches(day) else date == day
     }

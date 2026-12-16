@@ -46,9 +46,63 @@ internal fun todoMonth(
     month: YearMonth,
     today: LocalDate,
     todos: List<BriefingTodo>
-): List<TodoCalendarDay> = (1..month.lengthOfMonth()).map { day ->
+): List<TodoCalendarDay> = todoMonth(month, today, TodoIndex(todos))
+
+@Volatile private var latestIndex: TodoIndex? = null
+
+internal fun todoIndex(rows: List<BriefingTodo>): TodoIndex {
+    val current = latestIndex
+    return if (current?.rows === rows) current else TodoIndex(rows).also { latestIndex = it }
+}
+
+internal class TodoIndex(val rows: List<BriefingTodo>) {
+    private val days = mutableMapOf<String, MutableList<IndexedValue<BriefingTodo>>>()
+    private val routines = mutableListOf<Pair<String, IndexedValue<BriefingTodo>>>()
+    val categories = mutableMapOf<String, BriefingTodo>()
+
+    init {
+        val zone = java.time.ZoneId.systemDefault()
+        for (entry in rows.withIndex()) {
+            val item = entry.value
+            categories[item.categoryName] = item
+            val date = item.date ?: java.time.Instant.ofEpochMilli(item.createdAt).atZone(zone).toLocalDate().toString()
+            if (date == "backlog") continue
+            if (item.isDailyRoutine) routines.add(date to entry)
+            else days.getOrPut(date) { mutableListOf() }.add(entry)
+        }
+    }
+
+    @Synchronized
+    fun scheduled(today: String): List<BriefingTodo> {
+        if (scheduledDate != today) {
+            scheduledRows = rows.filter { it.date == "backlog" || (it.date ?: "") > today ||
+                (it.isDailyRoutine && !it.details.matches(today)) }
+            scheduledDate = today
+        }
+        return scheduledRows
+    }
+
+    private var scheduledDate = ""
+    private var scheduledRows = emptyList<BriefingTodo>()
+
+    fun day(key: String, today: String): List<BriefingTodo> {
+        val regular = days[key].orEmpty()
+        val result = ArrayList<BriefingTodo>(regular.size)
+        var pos = 0
+        for ((start, entry) in routines) {
+            val item = entry.value
+            if (start > key || !item.details.matches(key)) continue
+            while (pos < regular.size && regular[pos].index < entry.index) result.add(regular[pos++].value)
+            result.add(if (key == today) item else item.copy(isDone = key in item.details.completedDates))
+        }
+        while (pos < regular.size) result.add(regular[pos++].value)
+        return result
+    }
+}
+
+internal fun todoMonth(month: YearMonth, today: LocalDate, index: TodoIndex): List<TodoCalendarDay> = (1..month.lengthOfMonth()).map { day ->
     val date = month.atDay(day)
-    val items = calendarTodosForDay(todos, date.toString(), today.toString())
+    val items = index.day(date.toString(), today.toString())
     TodoCalendarDay(
         date = date,
         today = today,

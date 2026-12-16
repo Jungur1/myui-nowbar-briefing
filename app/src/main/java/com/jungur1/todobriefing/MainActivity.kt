@@ -72,6 +72,8 @@ import com.jungur1.todobriefing.updater.InstallLaunchOutcome
 import com.jungur1.todobriefing.updater.ReleaseInfo
 import com.jungur1.todobriefing.updater.UpdateCheckOutcome
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -190,6 +192,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
+            var pending by remember { mutableStateOf(emptyMap<String, Pair<Any, Boolean>>()) }
             val stored by store.stateFlow.collectAsState(
                 initial = StoredBriefingState(emptyList(), BriefingSettings())
             )
@@ -252,10 +255,11 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             AppScreen.BRIEFING -> BriefingScreen(
+                                pendingDone = pending.mapValues { it.value.second },
                                 todos = stored.todos, scheduled = stored.scheduled, allTodos = stored.allTodos,
                                 onMoveList = { ids, name, color -> lifecycleScope.launch {
                                     store.moveList(ids, name, color)
-                                    syncNow(forceIfDismissed = false)
+                                    scheduleTodoSync(true)
                                 } },
                                 events = mergedEvents,
                                 tomorrowEvents = mergedTomorrowEvents,
@@ -304,46 +308,62 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onToggleTodo = { id ->
                                     lifecycleScope.launch {
-                                        store.toggleTodo(id)
-                                        syncNow(forceIfDismissed = false)
+                                        val current = pending[id]?.second
+                                            ?: stored.allTodos.firstOrNull { it.id == id }?.isDone
+                                            ?: return@launch
+                                        val token = Any()
+                                        pending = pending + (id to (token to !current))
+                                        try {
+                                            store.toggleTodo(id)
+                                            scheduleTodoSync(true)
+                                            withTimeoutOrNull(1000) {
+                                                snapshotFlow { stored.allTodos }.first { rows ->
+                                                    rows.firstOrNull { it.id == id }?.isDone != current
+                                                }
+                                            }
+                                        } catch (e: java.io.IOException) {
+                                            Toast.makeText(this@MainActivity, "저장 실패", Toast.LENGTH_SHORT).show()
+                                        } finally {
+                                            if (pending[id]?.first === token) pending = pending - id
+                                        }
                                     }
                                 },
                                 onTogglePriority = { id ->
                                     lifecycleScope.launch {
                                         store.togglePriority(id)
-                                        syncNow(forceIfDismissed = false)
+                                        scheduleTodoSync(true)
                                     }
                                 },
                                 onDeleteTodo = { id ->
                                     lifecycleScope.launch {
                                         val deleted = store.deleteTodo(id)
-                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        scheduleTodoSync(false)
                                         if (deleted != null) showDeleteUndoSnackbar(deleted)
                                     }
                                 },
                                 onEditTodo = { draft ->
                                     lifecycleScope.launch {
                                         store.editTodo(draft)
-                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        scheduleTodoSync(false)
                                     }
                                 },
                                 onAddTodo = { title, priority, due, isDailyRoutine, day, name, color ->
                                     lifecycleScope.launch {
                                         store.addTodo(title, priority, due, isDailyRoutine, day, name, color)
-                                        syncNow(forceIfDismissed = false)
+                                        scheduleTodoSync(true)
                                     }
                                 },
                                 onAddBulkTodos = { rawText, day, name, color ->
                                     val parsed = BriefingEngine.parseBulkTodos(rawText)
                                     lifecycleScope.launch {
                                         store.addTodosBulk(parsed, day, name, color)
-                                        syncNow(forceIfDismissed = false)
+                                        scheduleTodoSync(true)
                                     }
                                 },
                                 onCloseOutDay = { discardIds ->
                                     lifecycleScope.launch {
                                         store.closeOutDay(discardIds)
-                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        scheduleTodoSync(false)
                                         Toast.makeText(
                                             this@MainActivity,
                                             "오늘 하루 마감을 기록했습니다.",
@@ -567,7 +587,7 @@ class MainActivity : ComponentActivity() {
             }
             if (result == SnackbarResult.ActionPerformed) {
                 store.restoreTodo(deleted)
-                syncNow(forceIfDismissed = false, includeExternalSync = false)
+                scheduleTodoSync(false)
             }
         }
     }
@@ -580,6 +600,20 @@ class MainActivity : ComponentActivity() {
         todayCalendarStatusState = today.status
         tomorrowEventsState = tomorrow.events
         tomorrowCalendarStatusState = tomorrow.status
+    }
+
+    private var todoSyncDelay: Job? = null
+    private var needsExternal = false
+
+    private fun scheduleTodoSync(external: Boolean) {
+        needsExternal = needsExternal || external
+        todoSyncDelay?.cancel()
+        todoSyncDelay = lifecycleScope.launch {
+            delay(750)
+            val includeExternal = needsExternal
+            needsExternal = false
+            syncNow(false, includeExternal)
+        }
     }
 
     private fun syncNow(forceIfDismissed: Boolean, includeExternalSync: Boolean = true) {

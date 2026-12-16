@@ -4,7 +4,11 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.edit as editPreferences
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.flowOn
+import com.jungur1.todobriefing.domain.todoIndex
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -113,7 +117,7 @@ class BriefingStore(private val context: Context) {
 
     val stateFlow: Flow<StoredBriefingState> = context.briefingDataStore.data.map { prefs ->
         decodeState(prefs)
-    }
+    }.flowOn(Dispatchers.Default)
 
     suspend fun getState(): StoredBriefingState {
         return stateFlow.first()
@@ -410,8 +414,8 @@ class BriefingStore(private val context: Context) {
         val updatedHistory = BriefingEngine.upsertCompletionRecord(
             history = existingHistory,
             date = today,
-            totalCount = BriefingEngine.todosForDay(todos, today).size,
-            completedCount = BriefingEngine.todosForDay(todos, today).count { it.isDone }
+            totalCount = todoIndex(todos).day(today, today).size,
+            completedCount = todoIndex(todos).day(today, today).count { it.isDone }
         )
         prefs[Keys.COMPLETION_HISTORY_JSON] = encodeCompletionHistory(updatedHistory)
     }
@@ -532,9 +536,9 @@ class BriefingStore(private val context: Context) {
         val activeDate: String
     )
 
-    suspend fun readTodoServerLocalState(): TodoServerLocalState {
+    suspend fun readTodoServerLocalState(): TodoServerLocalState = withContext(Dispatchers.Default) {
         val prefs = context.briefingDataStore.data.first()
-        return TodoServerLocalState(
+        TodoServerLocalState(
             cursor = prefs[Keys.SYNC_CURSOR], scope = prefs[Keys.SYNC_SCOPE],
             todos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()),
             base = decodeStringMap(prefs[Keys.TODO_SERVER_BASE_JSON].orEmpty()),
@@ -675,10 +679,11 @@ class BriefingStore(private val context: Context) {
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
         val completionHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
+        val today = BriefingEngine.formatTodayDateKey()
+        val index = todoIndex(todos)
         return StoredBriefingState(allTodos = todos,
-            todos = BriefingEngine.todosForDay(todos, BriefingEngine.formatTodayDateKey()),
-            scheduled = todos.filter { it.date == "backlog" || (it.date ?: "") > BriefingEngine.formatTodayDateKey() ||
-                (it.isDailyRoutine && !it.details.matches(BriefingEngine.formatTodayDateKey())) },
+            todos = index.day(today, today),
+            scheduled = index.scheduled(today),
             settings = settings,
             syncedSnapshot = snapshot,
             cachedWeather = cachedWeather,
@@ -733,89 +738,6 @@ class BriefingStore(private val context: Context) {
         }.getOrDefault(mutableMapOf())
     }
 
-    private fun encodeTodos(todos: List<BriefingTodo>): String {
-        val array = JSONArray()
-        for (todo in todos) {
-            val obj = JSONObject().apply {
-                put("id", todo.id)
-                put("title", todo.title)
-                put("isDone", todo.isDone)
-                put("isPriority", todo.isPriority)
-                if (!todo.due.isNullOrBlank()) {
-                    put("due", todo.due)
-                }
-                todo.memo?.let { put("memo",it) }
-                with(todo.details) {
-                    put("week", JSONArray(weekdays.toList()))
-                    put("month", monthDay)
-                    put("skip",skip)
-                    if (completedDates.isNotEmpty()) put("completedDates", JSONArray(completedDates.toList()))
-                    if (skippedDates.isNotEmpty()) put("skippedDates", JSONArray(skippedDates.toList()))
-                    put("status",status)
-                    put("emoji",emoji)
-                    put("elapsed",elapsed)
-                    put("started",started)
-                    put("steps",JSONArray(steps.map { JSONObject().put("label",it.label).put("checked",it.checked) }))
-                }
-                if (todo.isDailyRoutine) {
-                    put("isDailyRoutine", true)
-                }
-                put("createdAt", todo.createdAt)
-                put("list", todo.listName)
-                    put("listColor", todo.listColor)
-                put("reminder", JSONArray(todo.reminder))
-                if (!todo.date.isNullOrBlank()) {
-                    put("date", todo.date)
-                }
-            }
-            array.put(obj)
-        }
-        return array.toString()
-    }
-
-    private fun decodeTodos(json: String): List<BriefingTodo> {
-        if (json.isBlank()) return emptyList()
-        return runCatching {
-            val array = JSONArray(json)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val obj = array.optJSONObject(i) ?: continue
-                    val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
-                    val title = obj.optString("title").trim()
-                    if (title.isEmpty()) continue
-                    add(
-                        BriefingTodo(
-                            id = id,
-                            title = title,
-                            isDone = obj.optBoolean("isDone", false),
-                            isPriority = obj.optBoolean("isPriority", false),
-                            due = obj.optString("due").trim().ifEmpty { null },
-                            isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
-                            memo = obj.optString("memo").ifBlank { null },
-                            details = TaskDetails(
-                                completedDates = decodeStringSet(obj.optString("completedDates")),
-                                skippedDates = decodeStringSet(obj.optString("skippedDates")),
-                                weekdays=obj.optJSONArray("week")?.let { a -> List(a.length()){ a.optInt(it) }.toSet() }.orEmpty(),
-                                monthDay=obj.optInt("month"), skip=obj.optString("skip"), status=obj.optString("status"),
-                                emoji=obj.optString("emoji"), elapsed=obj.optLong("elapsed"), started=obj.optLong("started"),
-                                steps=obj.optJSONArray("steps")?.let { a -> List(a.length()){ i ->
-                                    val step=a.getJSONObject(i)
-                                    Step(step.getString("label"),step.optBoolean("checked"))
-                                } }.orEmpty()),
-                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
-                            date = obj.optString("date").trim().ifEmpty { null },
-                            reminder = obj.optJSONArray("reminder")?.let { times ->
-                            List(times.length()) { times.optString(it) }
-                        }.orEmpty(),
-                        listColor = obj.optInt("listColor", -1).takeIf { it in 0..7 },
-                        listName = obj.optString("list").trim().ifEmpty { null }
-                        )
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
-    }
-
     private fun encodeStringMap(map: Map<String, String>): String =
         JSONObject().apply { map.forEach { (k, v) -> put(k, v) } }.toString()
 
@@ -829,13 +751,7 @@ class BriefingStore(private val context: Context) {
 
     private fun encodeStringSet(set: Set<String>): String = JSONArray(set.toList()).toString()
 
-    private fun decodeStringSet(json: String): MutableSet<String> {
-        if (json.isBlank()) return mutableSetOf()
-        return runCatching {
-            val array = JSONArray(json)
-            (0 until array.length()).mapNotNullTo(mutableSetOf()) { i -> array.optString(i).takeIf { it.isNotBlank() } }
-        }.getOrDefault(mutableSetOf())
-    }
+
 
     private fun encodeCompletionHistory(records: List<DailyCompletionRecord>): String {
         val array = JSONArray()
@@ -997,4 +913,111 @@ class BriefingStore(private val context: Context) {
             )
         }.getOrDefault(SyncedBriefingSnapshot())
     }
+}
+
+internal fun encodeTodos(todos: List<BriefingTodo>): String {
+    val array = JSONArray()
+    for (todo in todos) {
+        val obj = JSONObject().apply {
+            put("id", todo.id)
+            put("title", todo.title)
+            put("isDone", todo.isDone)
+            put("isPriority", todo.isPriority)
+            if (!todo.due.isNullOrBlank()) {
+                put("due", todo.due)
+            }
+            todo.memo?.let { put("memo",it) }
+            with(todo.details) {
+                put("week", JSONArray(weekdays.toList()))
+                put("month", monthDay)
+                put("skip",skip)
+                if (completedDates.isNotEmpty()) put("completedDates", JSONArray(completedDates.toList()))
+                if (skippedDates.isNotEmpty()) put("skippedDates", JSONArray(skippedDates.toList()))
+                put("status",status)
+                put("emoji",emoji)
+                put("elapsed",elapsed)
+                put("started",started)
+                put("steps",JSONArray(steps.map { JSONObject().put("label",it.label).put("checked",it.checked) }))
+            }
+            if (todo.isDailyRoutine) {
+                put("isDailyRoutine", true)
+            }
+            put("createdAt", todo.createdAt)
+            put("list", todo.listName)
+                put("listColor", todo.listColor)
+            put("reminder", JSONArray(todo.reminder))
+            if (!todo.date.isNullOrBlank()) {
+                put("date", todo.date)
+            }
+        }
+        array.put(obj)
+    }
+    return array.toString()
+}
+
+private suspend fun DataStore<Preferences>.edit(
+    transform: suspend (androidx.datastore.preferences.core.MutablePreferences) -> Unit
+) = editPreferences { prefs -> withContext(Dispatchers.Default) { transform(prefs) } }
+
+private var cachedJson: String? = null
+private var cachedRows = emptyList<BriefingTodo>()
+
+@Synchronized
+internal fun decodeTodos(json: String): List<BriefingTodo> {
+    if (cachedJson != json) {
+        cachedRows = parseTodos(json)
+        cachedJson = json
+    }
+    return cachedRows
+}
+
+internal fun parseTodos(json: String): List<BriefingTodo> {
+    if (json.isBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(json)
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
+                val title = obj.optString("title").trim()
+                if (title.isEmpty()) continue
+                add(
+                    BriefingTodo(
+                        id = id,
+                        title = title,
+                        isDone = obj.optBoolean("isDone", false),
+                        isPriority = obj.optBoolean("isPriority", false),
+                        due = obj.optString("due").trim().ifEmpty { null },
+                        isDailyRoutine = obj.optBoolean("isDailyRoutine", false),
+                        memo = obj.optString("memo").ifBlank { null },
+                        details = TaskDetails(
+                            completedDates = decodeStringSet(obj.optString("completedDates")),
+                            skippedDates = decodeStringSet(obj.optString("skippedDates")),
+                            weekdays=obj.optJSONArray("week")?.let { a -> List(a.length()){ a.optInt(it) }.toSet() }.orEmpty(),
+                            monthDay=obj.optInt("month"), skip=obj.optString("skip"), status=obj.optString("status"),
+                            emoji=obj.optString("emoji"), elapsed=obj.optLong("elapsed"), started=obj.optLong("started"),
+                            steps=obj.optJSONArray("steps")?.let { a -> List(a.length()){ i ->
+                                val step=a.getJSONObject(i)
+                                Step(step.getString("label"),step.optBoolean("checked"))
+                            } }.orEmpty()),
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        date = obj.optString("date").trim().ifEmpty { null },
+                        reminder = obj.optJSONArray("reminder")?.let { times ->
+                        List(times.length()) { times.optString(it) }
+                    }.orEmpty(),
+                    listColor = obj.optInt("listColor", -1).takeIf { it in 0..7 },
+                    listName = obj.optString("list").trim().ifEmpty { null }
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+internal fun decodeStringSet(json: String): MutableSet<String> {
+    if (json.isBlank()) return mutableSetOf()
+    return runCatching {
+        val array = JSONArray(json)
+        (0 until array.length()).mapNotNullTo(mutableSetOf()) { i -> array.optString(i).takeIf { it.isNotBlank() } }
+    }.getOrDefault(mutableSetOf())
 }
