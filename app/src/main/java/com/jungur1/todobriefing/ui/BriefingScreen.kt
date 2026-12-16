@@ -6,6 +6,16 @@ import android.content.Intent
 import android.provider.CalendarContract
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import kotlin.math.abs
+import kotlin.math.sign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
@@ -69,9 +79,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TextButton
@@ -221,6 +229,7 @@ fun BriefingScreen(
             diagnostics.canPostPromoted == false
         )
 
+    val openTodo = remember { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
@@ -556,6 +565,7 @@ fun BriefingScreen(
                 }
                 HomeSection.TODOS -> {
                     todoSectionItems(
+                        openTodo = openTodo,
                         todos = todos,
                         nowMillis = nowMillis,
                         expanded = todoExpanded,
@@ -943,6 +953,7 @@ private fun WeeklyCompletionCard(
 }
 
 private fun LazyListScope.todoSectionItems(
+    openTodo: androidx.compose.runtime.MutableState<String?>,
     todos: List<BriefingTodo>,
     nowMillis: Long,
     expanded: Boolean,
@@ -1029,64 +1040,7 @@ private fun LazyListScope.todoSectionItems(
         val sortedTodos = todos.sortedBy { it.isDone }
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
         items(visibleTodos, key = { it.id }) { todo ->
-            // 오른쪽 스와이프(StartToEnd) = 완료 전환, 왼쪽 스와이프(EndToStart) = 삭제(되돌리기 스낵바).
-            // 길게 누르면 편집 시트.
-            // 넓은 카드에서도 짧은 가로 동작을 인식하고, 복귀와 삭제 취소 후에도 다시 밀 수 있게 한다.
-            val thresholdPx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
-            val dismissState = rememberSwipeToDismissBoxState(
-                positionalThreshold = { distance -> minOf(distance * 0.4f, thresholdPx) }
-            )
-            LaunchedEffect(dismissState.currentValue) {
-                val direction = dismissState.currentValue
-                if (direction == SwipeToDismissBoxValue.Settled) return@LaunchedEffect
-                // 목록 재정렬이나 항목 제거 전에 상태를 초기화한다. 확인 콜백에는 부수 효과를 두지 않는다.
-                dismissState.snapTo(SwipeToDismissBoxValue.Settled)
-                when (direction) {
-                    SwipeToDismissBoxValue.StartToEnd -> onToggleTodo(todo.id)
-                    SwipeToDismissBoxValue.EndToStart -> onDeleteTodo(todo.id)
-                    SwipeToDismissBoxValue.Settled -> Unit
-                }
-            }
-            SwipeToDismissBox(
-                state = dismissState,
-                backgroundContent = {
-                    // GlassCard가 반투명이라 배경을 늘 그리면 평소에도 배경·아이콘이 비쳐 보인다.
-                    // 카드가 실제로 밀렸을 때(dismissDirection != Settled)만 그린다.
-                    val direction = dismissState.dismissDirection
-                    if (direction == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
-                    val isDelete = direction == SwipeToDismissBoxValue.EndToStart
-                    val bgColor = if (isDelete) palette.danger else palette.success
-                    val icon = when {
-                        isDelete -> Icons.Rounded.DeleteOutline
-                        todo.isDone -> Icons.Rounded.RadioButtonUnchecked
-                        else -> Icons.Rounded.Check
-                    }
-                    val label = when {
-                        isDelete -> "삭제"
-                        todo.isDone -> "완료 취소"
-                        else -> "완료"
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clip(RoundedCornerShape(if (compact) 16.dp else 20.dp))
-                            .background(bgColor.copy(alpha = 0.85f))
-                            .padding(horizontal = 20.dp),
-                        contentAlignment = if (isDelete) Alignment.CenterEnd else Alignment.CenterStart
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            ) {
+            TodoSwipeRow(todo, palette, openTodo, onToggleTodo, onDeleteTodo) {
                 GlassCard(
                     palette = palette,
                     reduceTransparency = reduceTransparency,
@@ -1099,7 +1053,7 @@ private fun LazyListScope.todoSectionItems(
                             .combinedClickable(
                                 onClickLabel = "완료 전환",
                                 onLongClickLabel = "제목·마감 편집",
-                                onClick = { onToggleTodo(todo.id) },
+                                onClick = { if (openTodo.value == todo.id) openTodo.value = null else onToggleTodo(todo.id) },
                                 onLongClick = { onLongPressTodo(todo) }
                             ),
                         verticalAlignment = Alignment.Top
@@ -1713,3 +1667,114 @@ private fun EditTodoBottomSheet(
 
 /** 한국어 어절 단위 줄바꿈 (단어 중간에서 끊기지 않게) */
 private fun kw(text: String): String = KoreanLineBreak.keepWords(text)
+
+@Composable
+private fun TodoSwipeRow(
+    todo: BriefingTodo,
+    palette: TimeGlassPalette,
+    openTodo: androidx.compose.runtime.MutableState<String?>,
+    toggle: (String) -> Unit,
+    delete: (String) -> Unit,
+    content: @Composable () -> Unit
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    var width by remember { mutableIntStateOf(0) }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    androidx.compose.runtime.DisposableEffect(todo.id) {
+        onDispose { if (openTodo.value == todo.id) openTodo.value = null }
+    }
+    var side by remember { mutableStateOf(0f) }
+    var committing by remember { mutableStateOf(0f) }
+    val reveal = minOf(with(density) { 108.dp.toPx() }, width * .45f)
+    val threshold = maxOf(reveal * 1.2f, width * .62f)
+    val target = when {
+        committing != 0f -> committing * width
+        openTodo.value == todo.id -> side * reveal
+        else -> 0f
+    }
+    val animated by animateFloatAsState(
+        targetValue = drag ?: target,
+        animationSpec = when {
+            drag != null -> snap()
+            committing != 0f -> tween(145)
+            else -> spring(dampingRatio = .82f, stiffness = 540f)
+        },
+        label = "todoSwipe"
+    )
+    val x = drag ?: animated
+    val distance = abs(x)
+    fun commit(direction: Float) {
+        if (committing != 0f || direction == 0f) return
+        openTodo.value = null
+        committing = direction
+    }
+    LaunchedEffect(committing, animated == target) {
+        if (committing != 0f && animated == target) {
+            val deleting = committing < 0
+            committing = 0f
+            if (deleting) delete(todo.id) else toggle(todo.id)
+        }
+    }
+    Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width }.clipToBounds()
+        .draggable(
+            orientation = Orientation.Horizontal,
+            enabled = committing == 0f && width > 0,
+            state = rememberDraggableState { delta ->
+                val previous = drag ?: animated
+                val next = (previous + delta).coerceIn(-width.toFloat(), width.toFloat())
+                if (abs(previous) < threshold && abs(next) >= threshold) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                drag = next
+            },
+            onDragStarted = {
+                drag = animated
+                openTodo.value = null
+            },
+            onDragStopped = { velocity ->
+                val end = drag ?: 0f
+                drag = null
+                // 속도는 버튼 열기와 닫기에만 반영한다.
+                val projected = end + velocity * .075f
+                if (abs(end) >= threshold && projected * end > 0) {
+                    commit(end.sign)
+                } else if (projected * end > 0 && abs(projected) >= reveal * .4f) {
+                    side = end.sign
+                    openTodo.value = todo.id
+                }
+            }
+        )
+    ) {
+        if (distance > 0 && reveal > 0) {
+            val deleting = x < 0
+            val progress = (distance / reveal).coerceAtMost(1f)
+            val icon = when {
+                deleting -> Icons.Rounded.DeleteOutline
+                todo.isDone -> Icons.Rounded.RadioButtonUnchecked
+                else -> Icons.Rounded.Check
+            }
+            val label = if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
+            Box(Modifier.matchParentSize(), contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart) {
+                Row(
+                    Modifier.width(with(density) { distance.toDp() }).padding(horizontal = 4.dp)
+                        .height(44.dp).graphicsLayer {
+                            alpha = progress
+                            scaleY = .55f + .45f * progress
+                        }.clip(CircleShape)
+                        .background(if (deleting) palette.danger else palette.success)
+                        .clickable(enabled = committing == 0f && drag == null, onClickLabel = label) { commit(x.sign) },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp))
+                    if (progress >= .94f) {
+                        Spacer(Modifier.width(5.dp))
+                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+        }
+        Box(Modifier.graphicsLayer { translationX = x }) { content() }
+    }
+}
