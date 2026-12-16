@@ -921,4 +921,80 @@ object BriefingEngine {
     fun formatTodayDateKey(millis: Long = System.currentTimeMillis()): String {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
     }
+
+    /** 다음 분 경계까지 남은 밀리초. 화면 1분 틱을 분이 바뀌는 순간에 맞추려고 쓴다. */
+    fun millisUntilNextMinute(nowMillis: Long): Long {
+        val rem = 60_000L - (nowMillis % 60_000L)
+        return if (rem <= 0L) 60_000L else rem
+    }
+
+    /**
+     * 할 일 마감 배지 문구. Now Bar 칩의 `마감 N분`과 같은 결로 남은 시간을 말한다.
+     * - 지남: "마감 지남 · 18:00"
+     * - 임박(1시간 이내): "23분 남음", 1분 미만이면 "곧 마감"
+     * - 그 밖: "마감 18:00"
+     */
+    fun formatDueBadge(due: String, dueMillis: Long?, nowMillis: Long, isDone: Boolean): String {
+        if (isDone || dueMillis == null) return "마감 $due"
+        val diff = dueMillis - nowMillis
+        return when {
+            diff < 0 -> "마감 지남 · $due"
+            diff <= DUE_SOON_WINDOW_MINUTES * 60_000L -> {
+                val minutes = (diff / 60_000L).toInt()
+                if (minutes <= 0) "곧 마감" else "${minutes}분 남음"
+            }
+            else -> "마감 $due"
+        }
+    }
+
+    /**
+     * 뮤이 브리핑 신선도. 오늘 것이고 최근에 받았으면 빈 문자열.
+     * - 브리핑 날짜가 어제: "어제 브리핑", 그 이전: "M/d 브리핑"
+     * - 오늘 브리핑이지만 마지막으로 받은 지 [STALE_SYNC_HOURS]시간 이상: "N시간 전"
+     */
+    fun buildBriefingFreshnessLabel(
+        snapshotDate: String,
+        lastSyncAtMillis: Long,
+        nowMillis: Long
+    ): String {
+        val today = formatTodayDateKey(nowMillis)
+        if (snapshotDate.isNotBlank() && snapshotDate != today) {
+            val parsed = runCatching {
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }.parse(snapshotDate)
+            }.getOrNull() ?: return ""
+            val yesterday = formatTodayDateKey(
+                Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    add(Calendar.DAY_OF_YEAR, -1)
+                }.timeInMillis
+            )
+            if (snapshotDate > today) return ""
+            return if (snapshotDate == yesterday) "어제 브리핑"
+            else SimpleDateFormat("M/d", Locale.KOREA).format(parsed) + " 브리핑"
+        }
+        if (lastSyncAtMillis <= 0L) return ""
+        val hours = ((nowMillis - lastSyncAtMillis) / 3_600_000L).toInt()
+        return if (hours >= STALE_SYNC_HOURS) "${hours}시간 전" else ""
+    }
+
+    const val STALE_SYNC_HOURS = 3
+
+    /**
+     * 날씨 섹션 위 한 줄. 쓸모 있는 말이 없으면 null(줄을 숨긴다).
+     * 비·눈은 헤더 우산 안내가 이미 말하므로 여기서 되풀이하지 않는다.
+     */
+    fun buildWeatherNarrative(weather: WeatherInfo?): String? {
+        if (weather == null || !weather.hasData()) return null
+        if (weather.isRainExpected() || weather.isSnowExpected()) return null
+        val min = weather.minTempC
+        val max = weather.maxTempC
+        return when {
+            max != null && max <= 0 -> "하루 종일 영하예요 · 최고 ${max}°, 따뜻하게 입으세요"
+            min != null && min <= -5 -> "아침 최저 ${min}°로 추워요 · 따뜻하게 입으세요"
+            min != null && max != null && max - min >= 10 ->
+                "일교차가 ${max - min}°로 커요 · 겉옷을 챙기세요"
+            max != null && max >= 33 -> "낮 최고 ${max}°로 더워요 · 물을 자주 드세요"
+            else -> null
+        }
+    }
 }

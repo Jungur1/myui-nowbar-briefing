@@ -485,4 +485,51 @@ class BriefingEngineTest {
         assertEquals(order, HomeSection.normalizeOrder(order))
         assertEquals(HomeSection.WEEKLY, HomeSection.normalizeOrder(emptyList())[1])
     }
+
+    @Test
+    fun dueBadgeShowsRemainingMinutesWhenSoon() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 17, 37, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val due = now + 23 * 60_000L
+        assertEquals("23분 남음", BriefingEngine.formatDueBadge("18:00", due, now, isDone = false))
+        assertEquals("마감 지남 · 18:00", BriefingEngine.formatDueBadge("18:00", now - 1, now, isDone = false))
+        assertEquals("마감 18:00", BriefingEngine.formatDueBadge("18:00", now + 3 * 3_600_000L, now, isDone = false))
+        assertEquals("마감 18:00", BriefingEngine.formatDueBadge("18:00", due, now, isDone = true))
+        assertEquals("곧 마감", BriefingEngine.formatDueBadge("18:00", now + 30_000L, now, isDone = false))
+    }
+
+    @Test
+    fun millisUntilNextMinuteAlignsToBoundary() {
+        assertEquals(60_000L, BriefingEngine.millisUntilNextMinute(120_000L))
+        assertEquals(1_000L, BriefingEngine.millisUntilNextMinute(179_000L))
+    }
+
+    @Test
+    fun freshnessLabelFlagsOldOrStaleBriefing() {
+        val now = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 16, 15, 0, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val h = 3_600_000L
+        assertEquals("", BriefingEngine.buildBriefingFreshnessLabel("2026-12-16", now - h, now))
+        assertEquals("4시간 전", BriefingEngine.buildBriefingFreshnessLabel("2026-12-16", now - 4 * h, now))
+        assertEquals("어제 브리핑", BriefingEngine.buildBriefingFreshnessLabel("2026-12-15", now - h, now))
+        assertEquals("12/13 브리핑", BriefingEngine.buildBriefingFreshnessLabel("2026-12-13", now - h, now))
+        assertEquals("", BriefingEngine.buildBriefingFreshnessLabel("", 0L, now))
+    }
+
+    @Test
+    fun weatherNarrativeSkipsRainAndEmptyFacts() {
+        assertNull(BriefingEngine.buildWeatherNarrative(null))
+        assertNull(BriefingEngine.buildWeatherNarrative(WeatherInfo(conditionText = "비", currentTempC = 5)))
+        assertNull(BriefingEngine.buildWeatherNarrative(WeatherInfo(conditionText = "맑음", currentTempC = 5, minTempC = 2, maxTempC = 8)))
+        assertEquals(
+            "일교차가 12°로 커요 · 겉옷을 챙기세요",
+            BriefingEngine.buildWeatherNarrative(WeatherInfo(conditionText = "맑음", currentTempC = 5, minTempC = 1, maxTempC = 13))
+        )
+        assertEquals(
+            "하루 종일 영하예요 · 최고 -2°, 따뜻하게 입으세요",
+            BriefingEngine.buildWeatherNarrative(WeatherInfo(conditionText = "맑음", currentTempC = -5, minTempC = -9, maxTempC = -2))
+        )
+    }
 }

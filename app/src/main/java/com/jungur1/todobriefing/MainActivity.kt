@@ -41,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.LineBreak
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.jungur1.todobriefing.data.BriefingStore
 import com.jungur1.todobriefing.data.CalendarRepository
 import com.jungur1.todobriefing.data.StoredBriefingState
@@ -67,6 +69,7 @@ import com.jungur1.todobriefing.updater.InstallLaunchOutcome
 import com.jungur1.todobriefing.updater.ReleaseInfo
 import com.jungur1.todobriefing.updater.UpdateCheckOutcome
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -91,6 +94,8 @@ class MainActivity : ComponentActivity() {
     private var canScheduleExactAlarmsState by mutableStateOf(true)
     private var diagnosticsState by mutableStateOf<LiveDiagnostics?>(null)
     private var lastSyncLabelState by mutableStateOf("동기화 대기")
+    /** 화면을 켜 둔 동안 분이 바뀔 때마다 갱신되는 현재 시각(임박·마감 지남, 시간대 색, 하루 마감 카드용). */
+    private var nowTickMillis by mutableStateOf(System.currentTimeMillis())
     private var updaterUiState by mutableStateOf(UpdaterUiState())
     private var briefingSyncUiState by mutableStateOf(BriefingSyncUiState())
     private var quickCaptureRequestState by mutableStateOf<QuickCaptureRequest?>(null)
@@ -168,6 +173,15 @@ class MainActivity : ComponentActivity() {
             BriefingScheduler.schedulePeriodicRefresh(applicationContext)
             syncNow(forceIfDismissed = false)
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    nowTickMillis = now
+                    delay(BriefingEngine.millisUntilNextMinute(now))
+                }
+            }
+        }
         handleIncomingIntent(intent)
 
         setContent {
@@ -179,7 +193,7 @@ class MainActivity : ComponentActivity() {
                 currentScreen = AppScreen.BRIEFING
             }
 
-            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val hour = Calendar.getInstance().apply { timeInMillis = nowTickMillis }.get(Calendar.HOUR_OF_DAY)
             val timeSlot = BriefingEngine.resolveTimeOfDaySlot(hour)
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
             val forceDark = when (stored.settings.themeMode) {
@@ -244,6 +258,7 @@ class MainActivity : ComponentActivity() {
                                 palette = palette,
                                 reduceTransparency = effectiveReduceTransparency,
                                 lastSyncLabel = lastSyncLabelState,
+                                nowMillis = nowTickMillis,
                                 quickCaptureRequest = quickCaptureRequestState,
                                 onQuickCaptureConsumed = { quickCaptureRequestState = null },
                                 onToggleLive = { enabled ->

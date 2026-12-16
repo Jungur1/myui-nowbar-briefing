@@ -143,6 +143,7 @@ fun BriefingScreen(
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
     lastSyncLabel: String,
+    nowMillis: Long = System.currentTimeMillis(),
     quickCaptureRequest: QuickCaptureRequest? = null,
     onQuickCaptureConsumed: () -> Unit = {},
     onToggleLive: (Boolean) -> Unit,
@@ -175,7 +176,6 @@ fun BriefingScreen(
         }
     }
 
-    val nowMillis = System.currentTimeMillis()
     val currentHour = remember(nowMillis) {
         Calendar.getInstance().apply { timeInMillis = nowMillis }.get(Calendar.HOUR_OF_DAY)
     }
@@ -235,6 +235,10 @@ fun BriefingScreen(
             !diagnostics.channelOkForPromotion ||
             diagnostics.canPostPromoted == false
         )
+
+    val freshnessLabel = remember(syncedSnapshot.date, settings.lastBriefingSyncAt, nowMillis) {
+        BriefingEngine.buildBriefingFreshnessLabel(syncedSnapshot.date, settings.lastBriefingSyncAt, nowMillis)
+    }
 
     val openTodo = remember { mutableStateOf<String?>(null) }
     LazyColumn(
@@ -446,6 +450,14 @@ fun BriefingScreen(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                            if (freshnessLabel.isNotBlank()) {
+                                Text(
+                                    text = "· $freshnessLabel",
+                                    color = palette.warning,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
                         Row(verticalAlignment = Alignment.Bottom) {
@@ -604,16 +616,10 @@ fun BriefingScreen(
 
                 HomeSection.WEATHER -> {
                     if (settings.showWeather) {
-                        item(key = "narrative_weather") {
+                        val weatherLine = BriefingEngine.buildWeatherNarrative(weather)
+                        if (weatherLine != null) item(key = "narrative_weather") {
                             Text(
-                                text = kw(
-                                    when {
-                                        weather?.isRainExpected() == true -> "오늘은 비 소식이 있습니다."
-                                        weather?.isSnowExpected() == true -> "눈 소식이 있습니다. 미끄럼에 조심하세요."
-                                        weather != null -> "오늘 날씨를 확인해 보세요."
-                                        else -> "날씨 정보를 불러오는 중입니다."
-                                    }
-                                ),
+                                text = kw(weatherLine),
                                 color = palette.textPrimary,
                                 fontSize = 16.sp,
                                 lineHeight = 23.sp,
@@ -1131,11 +1137,12 @@ private fun LazyListScope.todoSectionItems(
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Text(
-                                                text = when {
-                                                    isOverdue -> "마감 지남 · ${todo.due}"
-                                                    isSoon -> "임박 · ${todo.due}"
-                                                    else -> "마감 ${todo.due}"
-                                                },
+                                                text = BriefingEngine.formatDueBadge(
+                                                    due = todo.due,
+                                                    dueMillis = dueMillis,
+                                                    nowMillis = nowMillis,
+                                                    isDone = todo.isDone
+                                                ),
                                                 color = dueColor,
                                                 fontSize = 11.sp,
                                                 fontWeight = if (isOverdue || isSoon) FontWeight.Bold else FontWeight.Medium
