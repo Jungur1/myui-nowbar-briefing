@@ -1,5 +1,8 @@
 package com.jungur1.todobriefing.ui
 
+import android.content.ContentUris
+import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -65,6 +68,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -961,8 +965,17 @@ private fun EventsSectionCard(
                     } else {
                         "${BriefingEngine.formatTimeHm(event.startMillis)} - ${BriefingEngine.formatTimeHm(event.endMillis)}"
                     }
+                    val context = LocalContext.current
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id)
+                                val intent = Intent(Intent.ACTION_VIEW, uri)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.startMillis)
+                                    .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.endMillis)
+                                runCatching { context.startActivity(intent) }
+                            },
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
@@ -1005,12 +1018,19 @@ private fun EventsSectionCard(
             }
             if (events.size > 3) {
                 Spacer(modifier = Modifier.height(14.dp))
+                val context = LocalContext.current
                 FilledTonalButton(
-                    onClick = { expanded = !expanded },
+                    onClick = {
+                        val builder = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+                        ContentUris.appendId(builder, nowMillis)
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, builder.build()))
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(999.dp)
                 ) {
-                    Text(if (expanded) "접기" else "일정 모두 보기")
+                    Text("일정 모두 보기")
                 }
             }
         }
