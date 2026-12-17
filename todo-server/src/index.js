@@ -6,7 +6,7 @@ import { validRule, occurs } from "./schedule.js";
 
 import { backupRequest, scheduledBackup } from "./backup.js";
 
-const SERVER_INFO = { name: "todo-briefing", version: "1.1.0" };
+const SERVER_INFO = { name: "todo-briefing", version: "1.2.0" };
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TITLE = 200;
 const MAX_MEMO = 2000;
@@ -789,6 +789,29 @@ export default {
       const actor = authenticate(request, env);
       if (!actor) {
         return json({ error: "인증이 필요해요." }, 401, { "www-authenticate": 'Bearer realm="todo-briefing"' });
+      }
+      if (url.pathname === "/api/preferences") {
+        if (actor !== "앱" || !/^Bearer\s+/i.test(request.headers.get("authorization") || ""))
+          return json({error:"앱 인증 필요"},403);
+        const get = async () => {
+          const row = await env.DB.prepare("SELECT * FROM app_preferences WHERE slot=1").first();
+          return row ? {revision:row.revision,profile:JSON.parse(row.payload),cadence:row.cadence,retention:row.retention}
+            : {revision:0,profile:null,cadence:1,retention:30};
+        };
+        if (request.method === "GET") return json(await get());
+        if (request.method !== "POST") return json({error:"method"},405);
+        const {revision,profile,cadence,retention} = await readJson(request);
+        const allowed = new Set(["theme","mode","compact","bottomTabs","weather","scene","reports","accent","scale","radius","gap","shadow","alpha","motion","week","monday","limit","steps"]);
+        if (!Number.isSafeInteger(revision) || revision<0 || ![1,3,7].includes(cadence) || ![7,14,30,60].includes(retention)
+            || !profile || typeof profile!=="object" || Array.isArray(profile) || !Object.keys(profile).length
+            || Object.entries(profile).some(([key,v])=>!allowed.has(key) || !(typeof v==="boolean" ||
+              (Number.isInteger(v) && v>=-1 && v<=200) || (typeof v==="string" && /^[a-zA-Z0-9_]{0,16}$/.test(v)))))
+          return json({error:"설정 형식 오류"},400);
+        const data=JSON.stringify(profile);
+        const result = revision === 0
+          ? await env.DB.prepare("INSERT OR IGNORE INTO app_preferences VALUES (1,1,?,?,?)").bind(data,cadence,retention).run()
+          : await env.DB.prepare("UPDATE app_preferences SET revision=revision+1,payload=?,cadence=?,retention=? WHERE slot=1 AND revision=?").bind(data,cadence,retention,revision).run();
+        return result.meta.changes ? json({revision:revision+1}) : json(await get(),409);
       }
       if (url.pathname === "/api/backup") {
         if (!/^Bearer\s+/i.test(request.headers.get("authorization") || "") ||

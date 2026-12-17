@@ -689,7 +689,7 @@ fun SettingsScreen(
                 if (settings.syncSourceMode != BriefingSyncSourceMode.NONE) {
                     Spacer(modifier = Modifier.height(10.dp))
                     ToggleRow(
-                        title = "15분 주기 자동 브리핑 동기화",
+                        title = "${settings.interval}분 주기 자동 브리핑 동기화",
                         subtitle = "WorkManager 갱신 시 최신 브리핑을 자동으로 받아와 병합합니다. 이미 체크한 할 일은 유지됩니다.",
                         checked = settings.syncAutoRefresh,
                         palette = palette,
@@ -735,11 +735,14 @@ fun SettingsScreen(
             }
         }
 
+        if (page == SettingPage.CLOUD) item {
+            GlassCard(palette,reduceTransparency) { CloudOptions(settings,palette,onUpdateSettings) }
+        }
         if (page == SettingPage.SERVER) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "앱 할 일을 개인 투두 서버와 맞춥니다. 뮤이·요이가 MCP로 넣은 할 일이 여기 뜨고, 앱에서 체크·편집·삭제한 내용이 서버에도 반영됩니다. 앱을 열 때와 할 일을 바꿀 때, 15분마다 맞춥니다.",
+                    text = "앱 할 일을 개인 투두 서버와 맞춥니다. 뮤이·요이가 MCP로 넣은 할 일이 여기 뜨고, 앱에서 체크·편집·삭제한 내용이 서버에도 반영됩니다. 앱을 열 때와 할 일을 바꿀 때, ${settings.interval}분마다 맞춥니다.",
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 17.sp
@@ -840,7 +843,7 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "• 15분 주기 WorkManager 자동 동기화 + 다음 일정/자정 롤오버 AlarmManager 예약\n" +
+                    text = "• ${settings.interval}분 주기 WorkManager 자동 동기화 + 다음 일정/자정 롤오버 AlarmManager 예약\n" +
                         "• 재부팅(BOOT_COMPLETED) 및 앱 업데이트(MY_PACKAGE_REPLACED) 후 Now Bar 자동 복구",
                     color = palette.textSecondary,
                     fontSize = 12.sp,

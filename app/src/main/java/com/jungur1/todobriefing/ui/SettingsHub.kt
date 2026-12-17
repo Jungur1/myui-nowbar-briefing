@@ -30,6 +30,7 @@ private fun SettingPage.icon() = when (this) {
     SettingPage.ALARM -> Icons.Rounded.Alarm
     SettingPage.WIDGET -> Icons.Rounded.Widgets
     SettingPage.BAR -> Icons.Rounded.Notifications
+    SettingPage.CLOUD -> Icons.Rounded.Backup
     SettingPage.SERVER -> Icons.Rounded.CloudSync
     SettingPage.FEED -> Icons.Rounded.Feed
     SettingPage.REFRESH -> Icons.Rounded.CalendarMonth

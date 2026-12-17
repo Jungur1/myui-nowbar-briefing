@@ -116,7 +116,14 @@ async function snapshot(env) {
 
 export async function scheduledBackup(env, time) {
   const day = new Date(time + 9 * 3600000).toISOString().slice(0, 10);
-  await env.TODO_BACKUPS.put("daily/" + day + ".json", await snapshot(env), {expirationTtl: 30 * 86400});
+  const policy = await env.DB.prepare("SELECT cadence, retention FROM app_preferences WHERE slot=1").first();
+  if (policy && policy.cadence > 1) {
+    for (let i=1; i<policy.cadence; i++) {
+      const prior = new Date(time + 9 * 3600000 - i*86400000).toISOString().slice(0,10);
+      if (await env.TODO_BACKUPS.get("daily/" + prior + ".json")) return;
+    }
+  }
+  await env.TODO_BACKUPS.put("daily/" + day + ".json", await snapshot(env), {expirationTtl: (policy?.retention ?? 30) * 86400});
 }
 
 // Limit each bound JSON value, keeping one atomic D1 batch even for thousands of todos.

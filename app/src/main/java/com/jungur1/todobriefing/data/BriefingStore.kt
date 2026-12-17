@@ -135,6 +135,8 @@ class BriefingStore(private val context: Context) {
         val ALLOWSWIPE = booleanPreferencesKey("planner_allowSwipe")
         val SWIPETOMORROW = booleanPreferencesKey("planner_swipeTomorrow")
         val SWIPECOMMIT = booleanPreferencesKey("planner_swipeCommit")
+        val INTERVAL=intPreferencesKey("refresh_interval")
+        val OFFLINE=booleanPreferencesKey("sync_offline")
         val ALERTS = stringPreferencesKey("alert_prefs")
         val PLANNER = stringPreferencesKey("planner_prefs")
         val TRASH = stringPreferencesKey("local_trash")
@@ -559,6 +561,8 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.ALLOWSWIPE] = next.allowSwipe
             prefs[Keys.SWIPETOMORROW] = next.swipeTomorrow
             prefs[Keys.SWIPECOMMIT] = next.swipeCommit
+            prefs[Keys.OFFLINE]=next.offline
+            prefs[Keys.INTERVAL]=next.interval
             prefs[Keys.ALERTS] = next.alerts.encode()
             prefs[Keys.PLANNER] = next.planner.encode()
             prefs[Keys.CONTROLS] = next.controls.encode()
@@ -793,6 +797,7 @@ class BriefingStore(private val context: Context) {
             allowSwipe = prefs[Keys.ALLOWSWIPE] ?: true,
             swipeTomorrow = prefs[Keys.SWIPETOMORROW] ?: false,
             swipeCommit = prefs[Keys.SWIPECOMMIT] ?: true,
+            offline=prefs[Keys.OFFLINE] ?: false, interval=prefs[Keys.INTERVAL] ?: 15,
             alerts = com.jungur1.todobriefing.model.AlertPrefs.decode(prefs[Keys.ALERTS]),
             planner = com.jungur1.todobriefing.model.PlannerPrefs.decode(prefs[Keys.PLANNER]),
             controls = com.jungur1.todobriefing.model.Controls.decode(prefs[Keys.CONTROLS]),

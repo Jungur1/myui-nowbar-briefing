@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
                 checks.edit().putLong("last",System.currentTimeMillis()).apply()
                 checkGitHubUpdate()
             }
-            BriefingScheduler.schedulePeriodicRefresh(applicationContext)
+            BriefingScheduler.schedulePeriodicRefresh(applicationContext,preferences.interval)
             syncNow(forceIfDismissed = false)
         }
         lifecycleScope.launch {

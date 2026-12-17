@@ -284,6 +284,7 @@ data class BriefingSettings(
     val allowSwipe: Boolean = true,
     val swipeTomorrow: Boolean = false,
     val swipeCommit: Boolean = true,
+    val interval:Int=15, val offline:Boolean=false,
     val alerts: AlertPrefs = AlertPrefs(),
     val planner: PlannerPrefs = PlannerPrefs(),
     val controls: Controls = Controls(),

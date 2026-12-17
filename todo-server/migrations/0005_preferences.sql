@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS app_preferences (
+  slot INTEGER PRIMARY KEY CHECK (slot = 1),
+  revision INTEGER NOT NULL,
+  payload TEXT NOT NULL,
+  cadence INTEGER NOT NULL DEFAULT 1,
+  retention INTEGER NOT NULL DEFAULT 30
+);

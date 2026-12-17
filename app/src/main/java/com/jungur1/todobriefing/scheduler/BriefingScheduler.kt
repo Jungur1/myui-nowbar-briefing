@@ -50,15 +50,15 @@ object BriefingScheduler {
         return alarmManager.canScheduleExactAlarms()
     }
 
-    fun schedulePeriodicRefresh(context: Context) {
+    fun schedulePeriodicRefresh(context: Context, minutes:Int=15) {
         val request = PeriodicWorkRequestBuilder<BriefingRefreshWorker>(
-            15,
+            minutes.coerceIn(15,180).toLong(),
             TimeUnit.MINUTES
         ).build()
 
         WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }
@@ -269,7 +269,7 @@ object BriefingScheduler {
         val state = store.ensureInitializedAndRollover(nowMillis)
         val settings = state.settings
 
-        if (settings.syncSourceMode == BriefingSyncSourceMode.NONE) {
+        if (settings.offline || settings.syncSourceMode == BriefingSyncSourceMode.NONE) {
             return null
         }
         if (!forceManual && !settings.syncAutoRefresh) {
@@ -329,7 +329,7 @@ object BriefingScheduler {
         val appContext = context.applicationContext
         val store = BriefingStore(appContext)
         val settings = store.getState().settings
-        if (!settings.todoServerEnabled) return null
+        if (settings.offline || !settings.todoServerEnabled) return null
         val token = BriefingSyncSecretStore(appContext).getTodoServerToken()
         if (settings.todoServerUrl.isBlank() || token.isBlank()) {
             val error = TodoServerOutcome.Error("투두 서버 주소와 토큰을 입력해 주세요.", retryable = false)
@@ -420,7 +420,7 @@ object BriefingScheduler {
             runCatching { refreshWeatherIfNeeded(appContext, force = false, nowMillis = nowMillis) }
         }
 
-        schedulePeriodicRefresh(appContext)
+        schedulePeriodicRefresh(appContext,settings.interval)
         runCatching { LiveBriefingNotifier.eveningIfDue(appContext,settings,state.todos,nowMillis) }
         val displayTime = System.currentTimeMillis()
         scheduleNextAlarms(appContext, events, displayTime)

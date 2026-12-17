@@ -23,6 +23,21 @@ async function instance() {
 
 const mf = await instance();
 try {
+  const preferences = (body, secret=token) => mf.dispatchFetch("https://local.test/api/preferences",{
+    headers:{authorization:"Bearer "+secret,"content-type":"application/json"},
+    method:body?"POST":"GET",body:body?JSON.stringify(body):undefined});
+  const change={profile:{theme:"glass",scale:110},revision:0,cadence:3,retention:14};
+  assert.equal((await preferences(null,other)).status,403);
+  assert.equal((await preferences({...change,profile:{token:"secret"}})).status,400);
+  assert.equal((await preferences(change)).status,200);
+  assert.equal((await preferences(change)).status,409);
+  assert.equal((await (await preferences()).json()).profile.scale,110);
+  assert.equal((await preferences({...change,revision:1})).status,200);
+  for(const date of ["2026-12-01","2026-12-02","2026-12-04"]) {
+    await (await mf.getWorker()).scheduled({scheduledTime:Date.parse(date+"T06:00Z")});
+  }
+  const kv=await mf.getKVNamespace("TODO_BACKUPS");
+  assert.equal((await kv.list()).keys.length,2);
   const request = async (body) => {
     const response = await mf.dispatchFetch("https://local.test/api/journals", {
       method:"POST", headers:{...auth,"content-type":"application/json"}, body:JSON.stringify(body)
