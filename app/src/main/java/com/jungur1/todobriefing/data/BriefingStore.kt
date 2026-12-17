@@ -55,6 +55,7 @@ data class StoredBriefingState(
     val cachedWeather: WeatherInfo? = null,
     val allTodos: List<BriefingTodo> = todos,
     val completionHistory: List<DailyCompletionRecord> = emptyList(),
+    val trash: List<BriefingTodo> = emptyList(),
     val scheduled: List<BriefingTodo> = emptyList()
 )
 
@@ -134,6 +135,9 @@ class BriefingStore(private val context: Context) {
         val ALLOWSWIPE = booleanPreferencesKey("planner_allowSwipe")
         val SWIPETOMORROW = booleanPreferencesKey("planner_swipeTomorrow")
         val SWIPECOMMIT = booleanPreferencesKey("planner_swipeCommit")
+        val PLANNER = stringPreferencesKey("planner_prefs")
+        val TRASH = stringPreferencesKey("local_trash")
+        val CARRIED = stringPreferencesKey("carried_day")
         val CONTROLS = stringPreferencesKey("row_controls")
         val PERSONAL = stringPreferencesKey("personal_style")
         val VISUAL_THEME = stringPreferencesKey("visual_theme")
@@ -230,6 +234,14 @@ class BriefingStore(private val context: Context) {
                         prefs[Keys.DAY_CLOSED_DATE] = ""
                     }
                 }
+            }
+            val plan = com.jungur1.todobriefing.model.PlannerPrefs.decode(prefs[Keys.PLANNER])
+            if (plan.carry && prefs[Keys.CARRIED] != today &&
+                java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).hour >= plan.start) {
+                val before = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+                val after = plan.carryTo(java.time.LocalDate.parse(today),before)
+                if (after != before) prefs[Keys.TODOS_JSON] = encodeTodos(after)
+                prefs[Keys.CARRIED] = today
             }
         }
         return getState()
@@ -348,6 +360,10 @@ class BriefingStore(private val context: Context) {
             if (index < 0) return@edit
             val target = list[index]
             deleted = DeletedTodo(target, index)
+            if (com.jungur1.todobriefing.model.PlannerPrefs.decode(prefs[Keys.PLANNER]).trash) {
+                val recent=decodeTodos(prefs[Keys.TRASH].orEmpty()).filterNot { it.id==id }
+                prefs[Keys.TRASH] = encodeTodos((listOf(target)+recent).take(30))
+            }
             val remaining = list.filterNot { it.id == id }
             prefs[Keys.TODOS_JSON] = encodeTodos(remaining)
             syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), remaining)
@@ -392,6 +408,7 @@ class BriefingStore(private val context: Context) {
     suspend fun restoreTodo(deleted: DeletedTodo) {
         context.briefingDataStore.edit { prefs ->
             val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).toMutableList()
+            prefs[Keys.TRASH] = encodeTodos(decodeTodos(prefs[Keys.TRASH].orEmpty()).filterNot { it.id==deleted.todo.id })
             if (list.none { it.id == deleted.todo.id }) {
                 list.add(deleted.index.coerceIn(0, list.size), deleted.todo)
                 prefs[Keys.TODOS_JSON] = encodeTodos(list)
@@ -541,6 +558,7 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.ALLOWSWIPE] = next.allowSwipe
             prefs[Keys.SWIPETOMORROW] = next.swipeTomorrow
             prefs[Keys.SWIPECOMMIT] = next.swipeCommit
+            prefs[Keys.PLANNER] = next.planner.encode()
             prefs[Keys.CONTROLS] = next.controls.encode()
             prefs[Keys.PERSONAL] = next.personal.encode()
             prefs[Keys.VISUAL_THEME] = next.visualTheme.key
@@ -773,6 +791,7 @@ class BriefingStore(private val context: Context) {
             allowSwipe = prefs[Keys.ALLOWSWIPE] ?: true,
             swipeTomorrow = prefs[Keys.SWIPETOMORROW] ?: false,
             swipeCommit = prefs[Keys.SWIPECOMMIT] ?: true,
+            planner = com.jungur1.todobriefing.model.PlannerPrefs.decode(prefs[Keys.PLANNER]),
             controls = com.jungur1.todobriefing.model.Controls.decode(prefs[Keys.CONTROLS]),
             personal = com.jungur1.todobriefing.model.PersonalStyle.decode(prefs[Keys.PERSONAL]),
             visualTheme = com.jungur1.todobriefing.model.VisualTheme.restore(prefs[Keys.VISUAL_THEME]),
@@ -788,7 +807,7 @@ class BriefingStore(private val context: Context) {
         val completionHistory = if (!history) emptyList() else decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
         val today = BriefingEngine.formatTodayDateKey()
         val index = todoIndex(todos)
-        return StoredBriefingState(allTodos = todos,
+        return StoredBriefingState(allTodos = todos, trash = decodeTodos(prefs[Keys.TRASH].orEmpty()),
             todos = index.day(today, today),
             scheduled = index.scheduled(today),
             settings = settings,

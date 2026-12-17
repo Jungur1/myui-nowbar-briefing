@@ -33,6 +33,7 @@ private fun SettingPage.icon() = when (this) {
     SettingPage.FEED -> Icons.Rounded.Feed
     SettingPage.REFRESH -> Icons.Rounded.CalendarMonth
     SettingPage.UPDATE -> Icons.Rounded.SystemUpdate
+    SettingPage.LOCK -> Icons.Rounded.Lock
     SettingPage.ABOUT -> Icons.Rounded.Info
 }
 

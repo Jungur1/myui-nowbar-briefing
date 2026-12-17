@@ -140,6 +140,11 @@ internal fun Planner(selected:String, showPhotos:Boolean,scheduled:List<Briefing
 
 @Composable
 internal fun Journal(date:LocalDate,showPhotos:Boolean,tasks:List<BriefingTodo>,change:(LocalDate)->Unit) {
+    ScreenGate("journal") { JournalBody(date,showPhotos,tasks,change) }
+}
+
+@Composable
+private fun JournalBody(date:LocalDate,showPhotos:Boolean,tasks:List<BriefingTodo>,change:(LocalDate)->Unit) {
     Column {
         val context=LocalContext.current
         val prefs=remember { context.getSharedPreferences("journal",0) }

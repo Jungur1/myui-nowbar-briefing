@@ -227,7 +227,10 @@ fun BriefingScreen(
         }
     }
     val index = remember(allTodos) { todoIndex(allTodos) }
-    val dayItems = remember(index, selected, todayDateKey) { index.day(selected, todayDateKey) }
+    val calendarIndex = remember(index, settings.planner.hidden) {
+        if (settings.planner.hidden.isEmpty()) index else todoIndex(allTodos.filterNot { it.categoryName in settings.planner.hidden })
+    }
+    val dayItems = remember(calendarIndex, selected, todayDateKey) { calendarIndex.day(selected, todayDateKey) }
 
 
     val dateLabel = remember(nowMillis) {
@@ -332,7 +335,7 @@ fun BriefingScreen(
             }
             if(settings.showReports) item("records_stats") {
                 GlassCard(palette,reduceTransparency) {
-                    ReportBars(LocalDate.parse(todayDateKey),todos,completionHistory,palette)
+                    ReportBars(LocalDate.parse(todayDateKey),todos,completionHistory,palette,settings.planner,allTodos)
                 }
             }
         } else if (todoExpanded) {
@@ -354,10 +357,11 @@ fun BriefingScreen(
                         }
                     }
                     TodoMonthGrid(
+                        plan=settings.planner,
                         order = categories,
-                        selectedDate = LocalDate.parse(selected), summary = summary,
+                        selectedDate = LocalDate.parse(selected), summary = summary.takeIf { settings.planner.hidden.isEmpty() },
                         today = LocalDate.parse(todayDateKey),
-                        index = index,
+                        index = calendarIndex,
                         palette = palette,
                         onSelect = { selected = it.toString() }
                     )
@@ -804,7 +808,7 @@ fun BriefingScreen(
                             showAddSheet = true
                         },
                         onToggleTodo = { id ->
-                            if(settings.controls.feedback!=0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if(settings.controls.feedback!=0 && settings.planner.haptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             if (selected != todayDateKey && dayItems.any { it.id == id && it.isDailyRoutine }) {
                                 android.widget.Toast.makeText(context, "반복 할 일은 오늘만 체크할 수 있어요", android.widget.Toast.LENGTH_SHORT).show()
                             } else onToggleTodo(id)
@@ -918,12 +922,13 @@ fun BriefingScreen(
     }
 
     if (showAddSheet) {
-        AddTodoBottomSheet(
+        AddTodoBottomSheet(plan=settings.planner,
             initialIsBulk = addSheetInitialBulk, order = categories, all = allTodos, day = selected,
             initialText = addSheetInitialText,
             onDismiss = { showAddSheet = false },
             onAddSingle = { title, priority, due, isDailyRoutine, name, color ->
-                onAddTodo(title, priority, due, isDailyRoutine, selected, name, color)
+                val parsed=if(settings.planner.quick && !isDailyRoutine) com.jungur1.todobriefing.model.parseQuick(title,LocalDate.parse(selected)) else null
+                onAddTodo(parsed?.title ?: title, priority || parsed?.priority == true, due ?: parsed?.due, isDailyRoutine, parsed?.date ?: selected, name, color)
                 showAddSheet = false
             },
             onAddBulk = { bulk, name, color ->
@@ -1283,7 +1288,14 @@ private fun LazyListScope.todoSectionItems(
 
         val c = settings.controls
         val rank = c.taskOrder.withIndex().associate { it.value to it.index }
-        val sortedTodos = orderedRows(todos, order).sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        val base = orderedRows(todos, order)
+        val sortedTodos = when(settings.planner.sort) {
+            "due" -> base.sortedBy { it.due ?: "99:99" }
+            "recent" -> base.sortedByDescending { it.createdAt }
+            "name" -> base.sortedBy { it.title }
+            "star" -> base.sortedByDescending { it.isPriority }
+            else -> base.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        }
         val visibleTodos = if (expanded) sortedTodos else sortedTodos.filter { !c.done || !it.isDone }
             .sortedBy { it.isDone }.take(c.limit.coerceIn(1,30))
         val groups = if (expanded) visibleTodos.groupBy {
@@ -1291,8 +1303,8 @@ private fun LazyListScope.todoSectionItems(
         } else mapOf("" to visibleTodos)
         groups.entries.forEachIndexed { index, (name, group) ->
             if (expanded) item(key = "category_$name") {
-                val tint = group.first().tint()
-                Text((if(name in folded) "▸ " else "▾ ")+"$name   ${group.count { it.isDone }}/${group.size}",
+                val tint = listTints.getOrNull(settings.planner.colors[name] ?: -1) ?: group.first().tint()
+                Text((if(name in folded) "▸ " else "▾ ")+settings.planner.icons[name].orEmpty()+"$name   ${group.count { it.isDone }}/${group.size}",
                     color = tint, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable { fold(name) }.background(tint.copy(alpha = 0.12f), CircleShape)
                         .padding(horizontal = 14.dp, vertical = 7.dp))
@@ -1361,6 +1373,9 @@ private fun LazyListScope.todoSectionItems(
                                 fontWeight = if (todo.isPriority && !todo.isDone) FontWeight.SemiBold else FontWeight.Normal,
                                 textDecoration = if (todo.isDone) TextDecoration.LineThrough else TextDecoration.None
                             )
+                            if (settings.planner.steps) todo.details.steps.forEach { step ->
+                                Text((if (step.checked) "✓ " else "○ ")+step.label,color=palette.textSecondary,fontSize=12.sp)
+                            }
                             if (todo.isDailyRoutine || !todo.due.isNullOrBlank()) {
                                 val dueMillis = BriefingEngine.parseDueTimeMillis(todo.due, nowMillis)
                                 val isOverdue = !todo.isDone && dueMillis != null && dueMillis < nowMillis
@@ -1775,7 +1790,7 @@ private fun EventsSectionCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddTodoBottomSheet(order: List<String>, all: List<BriefingTodo>, day: String,
+private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs, order: List<String>, all: List<BriefingTodo>, day: String,
     initialIsBulk: Boolean = false,
     initialText: String = "",
     onDismiss: () -> Unit,
@@ -1807,8 +1822,13 @@ private fun AddTodoBottomSheet(order: List<String>, all: List<BriefingTodo>, day
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            val choice = remember { ListChoice() }
+            val choice = remember { ListChoice(plan.defaultList.takeIf { it in order }.orEmpty()) }
             ListPicker(order, all, choice)
+            if (modeTab==0 && plan.templates.isNotEmpty()) Choices(plan.templates,{it==singleTitle}) { singleTitle=it }
+            if (modeTab==0 && plan.quick && !isDailyRoutine && singleTitle.isNotBlank()) {
+                val parsed=com.jungur1.todobriefing.model.parseQuick(singleTitle,LocalDate.parse(day))
+                Text(listOfNotNull(parsed.date,selectedDueTime ?: parsed.due,parsed.title).joinToString(" · "))
+            }
             TabRow(selectedTabIndex = modeTab) {
                 Tab(selected = modeTab == 0, onClick = { modeTab = 0 }, text = { Text("한 건 추가") })
                 Tab(selected = modeTab == 1, onClick = { modeTab = 1 }, text = { Text("텍스트 붙여넣기") })

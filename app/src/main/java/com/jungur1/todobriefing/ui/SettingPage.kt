@@ -6,13 +6,14 @@ internal enum class SettingPage(val group: String, val title: String, val hint: 
     STYLE("개인화", "테마와 화면", "화면 스타일 · 밝기 · 날씨 효과", "사진 글꼴 글자 그림자 색상 모서리 프리셋 주말 자동 간격 야간 애니메이션 다크 라이트 시스템 OLED 유리 심플 글래스 하루 풍경 파스텔 투명도 고대비 배경"),
     HOME("개인화", "홈 화면과 하단 탭", "날씨와 일정 카드 · 할 일 간격", "오늘 내일 컴팩트 배치 모두보기"),
     SWIPE("개인화", "스와이프", "왼쪽 동작 · 길게 밀기", "제스처 두번 탭 길게 누르기 진동 피드백 왼손 연습 실행 거리 감도 당겨서 새로고침 삭제 내일 이월 바로 실행"),
-    PLAN("개인화", "플래너와 기록", "디데이 · 반복 · 통계 · 일기 사진", "위젯 기념일 완료율 고급 스톱워치"),
+    PLAN("개인화", "플래너와 기록", "디데이 · 반복 · 통계 · 일기 사진", "휴지통 복원 정렬 자동 이월 달력 월요일 주간 템플릿 빠른 입력 기분 기록 리포트 하위 목록 위젯 기념일 완료율 고급 스톱워치"),
     ALARM("알림", "아침 브리핑 알람", "시간 · 소리와 진동 · 알림 테스트", "정확한 권한 모닝"),
     BAR("알림", "Now Bar", "칩 문구 · 잠금화면 · 표시 시간", "나우바 제목 본문 개인정보 요약 일정 정책 수동 알림"),
     SERVER("연동", "투두 서버", "할 일 동기화 · 연결 상태", "주소 토큰 cloudflare 투두서버"),
     FEED("연동", "뮤이 브리핑", "피드 · Drive 파일 · 자동 동기화", "아침 연동 API URL 인증 토큰 CF Access 드라이브 15분"),
     REFRESH("연동", "캘린더와 갱신", "일정 권한 · 데이터 새로고침", "달력 자동 강제 실데이터"),
     UPDATE("시스템", "앱 업데이트", "새 버전 확인 · 설치", "github 토큰 인증 다운로드 릴리스 apk"),
+    LOCK("시스템","화면 잠금","앱 · 일기 · 생체 인증","지문 보안 비밀번호"),
     ABOUT("시스템", "앱 정보", "제품 소개 · 개인정보", "버전");
 
     fun matches(query: String): Boolean {
@@ -29,7 +30,7 @@ internal enum class SettingPage(val group: String, val title: String, val hint: 
                 showTomorrowEvents=d.showTomorrowEvents, compactTodoLayout=d.compactTodoLayout)
             SWIPE -> s.copy(controls=d.controls.copy(tabs=s.controls.tabs,start=s.controls.start,hidden=s.controls.hidden,limit=s.controls.limit,
                 done=s.controls.done,folded=s.controls.folded,taskOrder=s.controls.taskOrder), allowSwipe=d.allowSwipe, swipeTomorrow=d.swipeTomorrow, swipeCommit=d.swipeCommit)
-            PLAN -> s.copy(showMilestones=d.showMilestones, widgetMilestone=d.widgetMilestone,
+            PLAN -> s.copy(planner=d.planner.copy(templates=s.planner.templates), showMilestones=d.showMilestones, widgetMilestone=d.widgetMilestone,
                 showReports=d.showReports, showSeries=d.showSeries, showPhotos=d.showPhotos, showElapsed=d.showElapsed)
             ALARM -> s.copy(morningAlarmEnabled=d.morningAlarmEnabled, morningAlarmHour=d.morningAlarmHour,
                 morningAlarmMinute=d.morningAlarmMinute, morningAlarmPlaySound=d.morningAlarmPlaySound)

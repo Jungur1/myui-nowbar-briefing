@@ -81,10 +81,40 @@ internal fun writtenDays():Set<String> {
 }
 
 @Composable
-internal fun ReportBars(today:LocalDate,tasks:List<BriefingTodo>,history:List<DailyCompletionRecord>,p:TimeGlassPalette) {
-    val week=today.minusDays(today.dayOfWeek.value-1L)
+internal fun ReportBars(today:LocalDate,tasks:List<BriefingTodo>,records:List<DailyCompletionRecord>,p:TimeGlassPalette,
+    plan:com.jungur1.todobriefing.model.PlannerPrefs, all:List<BriefingTodo>) {
+    val series=remember(today,plan.stats,all,records,tasks) {
+        val index=com.jungur1.todobriefing.domain.todoIndex(all)
+        val saved=records.associateBy { it.date }
+        (92 downTo 0).map { ago ->
+            val day=today.minusDays(ago.toLong()).toString()
+            val rows=(if(ago==0) tasks else index.day(day,today.toString())).filter {
+                when(plan.stats) { "task" -> !it.isDailyRoutine; "routine" -> it.isDailyRoutine; else -> true }
+            }
+            saved[day]?.takeIf { ago!=0 && plan.stats.isEmpty() }
+                ?: DailyCompletionRecord(day,rows.size,rows.count { it.isDone })
+        }
+    }
+    val history=series.dropLast(1)
+    val filtered=tasks.filter { when(plan.stats) { "task" -> !it.isDailyRoutine; "routine" -> it.isDailyRoutine; else -> true } }
+    if (plan.grass) {
+        val streak=series.asReversed().drop(if (series.last().completionPercent==100) 0 else 1)
+            .takeWhile { it.totalCount>0 && it.completedCount==it.totalCount }.size
+        Text("최근 28일 · 연속 달성 ${streak}일", color=p.textPrimary,fontWeight=FontWeight.Bold)
+        series.takeLast(28).chunked(14).forEach { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical=3.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                row.forEach { day ->
+                    Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(4.dp))
+                        .background(if(day.totalCount==0) p.accentSoft else p.accent.copy(alpha=.23f+.77f*day.completionPercent/100f)))
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+    }
+    val week=today.minusDays(if(plan.monday) today.dayOfWeek.value-1L else today.dayOfWeek.value%7L)
     listOf("이번 주" to week,"이번 달" to today.withDayOfMonth(1)).forEach { (label,start) ->
-        val record=periodSummary(history,today,tasks,start)
+        if (if(label=="이번 주") !plan.showWeek else !plan.showMonth) return@forEach
+        val record=periodSummary(history,today,filtered,start)
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Text(label,color=p.textPrimary,fontWeight=FontWeight.Bold)
             Text("${record.completedCount} / ${record.totalCount}  ·  ${record.completionPercent}%",color=p.accent)

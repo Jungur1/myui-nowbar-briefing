@@ -72,6 +72,8 @@ data class BriefingSyncUiState(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    trash:List<com.jungur1.todobriefing.model.BriefingTodo>,
+    restore:(com.jungur1.todobriefing.model.BriefingTodo)->Unit,
     settings: BriefingSettings,
     diagnostics: LiveDiagnostics?,
     updaterState: UpdaterUiState,
@@ -489,6 +491,7 @@ fun SettingsScreen(
         }
         if (page == SettingPage.PLAN) item {
             GlassCard(palette, reduceTransparency) {
+                PlannerOptions(settings,palette,trash,restore,onUpdateSettings)
                 ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
                     checked = settings.showMilestones, palette = palette,
                     onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })
@@ -973,6 +976,7 @@ fun SettingsScreen(
             }
         }
 
+        if (page == SettingPage.LOCK) item { GlassCard(palette,reduceTransparency) { LockOptions(palette) } }
         if (page == SettingPage.ABOUT) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 Spacer(modifier = Modifier.height(6.dp))

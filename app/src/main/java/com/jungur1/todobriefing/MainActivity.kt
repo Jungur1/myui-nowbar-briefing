@@ -194,6 +194,7 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
+            com.jungur1.todobriefing.ui.ScreenGate("app") {
             var pending by remember { mutableStateOf(emptyMap<String, Pair<Any, Boolean>>()) }
             val stored by store.stateFlow.collectAsState(
                 initial = StoredBriefingState(emptyList(), BriefingSettings())
@@ -455,6 +456,10 @@ class MainActivity : ComponentActivity() {
                             )
 
                             AppScreen.SETTINGS -> SettingsScreen(
+                                trash=stored.trash, restore={ task -> lifecycleScope.launch {
+                                    store.restoreTodo(BriefingStore.DeletedTodo(task,0))
+                                    scheduleTodoSync(true)
+                                } },
                                 settings = stored.settings,
                                 diagnostics = diagnosticsState,
                                 updaterState = updaterUiState,
@@ -561,6 +566,8 @@ class MainActivity : ComponentActivity() {
             }
             }
         }
+    }
+
     }
 
     override fun onNewIntent(intent: Intent) {
