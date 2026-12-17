@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -116,25 +117,34 @@ fun SettingsScreen(
         mutableStateOf(briefingSyncState.todoServerTokenPreview)
     }
 
+
+    var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingPage?>(null) }
+    SettingsHub(settings, palette, reduceTransparency, current == null, { current = it }, onBack)
+    val page = current ?: return
+    var confirm by remember(page) { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler { current = null }
+    if (confirm) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(page.title + " 기본값 복원") },
+        text = { Text("이 화면의 옵션만 기본값으로 되돌립니다. 할 일과 일기, 직접 입력한 문구는 유지됩니다.") },
+        confirmButton = { TextButton({
+            onUpdateSettings { page.defaults(it) }
+            confirm = false
+        }) { Text("복원") } },
+        dismissButton = { TextButton({ confirm = false }) { Text("취소") } }
+    )
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
-            SubScreenHeader(
-                title = "설정",
-                subtitle = "아침 알람, Now Bar 문구, 브리핑 연동, 업데이트를 관리합니다.",
-                palette = palette,
-                onBack = onBack
-            )
-        }
 
-        // 0-2. 아침 브리핑 알람 (원하는 시간에 브리핑 알람 대체)
         item {
+            SubScreenHeader(page.title, page.hint, palette) { current = null }
+        }
+        if (page == SettingPage.ALARM) item {
             val presets = listOf(6 to 30, 7 to 0, 7 to 30, 8 to 0, 8 to 30, 9 to 0)
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("아침 브리핑 알람", palette)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "원하는 아침 시간에 오늘 할 일·일정·날씨 요약 브리핑 알람을 울리고 Now Bar를 자동으로 갱신합니다.",
@@ -157,70 +167,72 @@ fun SettingsScreen(
                         onUpdateSettings { it.copy(morningAlarmEnabled = enabled) }
                     }
                 )
+                if (settings.morningAlarmEnabled) {
 
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "알람 시각",
-                            color = palette.textSecondary,
-                            fontSize = 11.sp
-                        )
-                        Text(
-                            text = BriefingEngine.formatAlarmTimeKorean(
-                                settings.morningAlarmHour,
-                                settings.morningAlarmMinute
-                            ),
-                            color = palette.textPrimary,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onPickMorningAlarmTime,
-                        shape = RoundedCornerShape(12.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("시간 변경", fontSize = 13.sp)
+                        Column {
+                            Text(
+                                text = "알람 시각",
+                                color = palette.textSecondary,
+                                fontSize = 11.sp
+                            )
+                            Text(
+                                text = BriefingEngine.formatAlarmTimeKorean(
+                                    settings.morningAlarmHour,
+                                    settings.morningAlarmMinute
+                                ),
+                                color = palette.textPrimary,
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = onPickMorningAlarmTime,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("시간 변경", fontSize = 13.sp)
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    presets.forEach { (h, m) ->
-                        val selected = settings.morningAlarmHour == h && settings.morningAlarmMinute == m
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                onUpdateSettings {
-                                    it.copy(
-                                        morningAlarmEnabled = true,
-                                        morningAlarmHour = h,
-                                        morningAlarmMinute = m
-                                    )
-                                }
-                            },
-                            label = { Text(String.format(Locale.KOREA, "%02d:%02d", h, m), fontSize = 12.sp) }
-                        )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        presets.forEach { (h, m) ->
+                            val selected = settings.morningAlarmHour == h && settings.morningAlarmMinute == m
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            morningAlarmEnabled = true,
+                                            morningAlarmHour = h,
+                                            morningAlarmMinute = m
+                                        )
+                                    }
+                                },
+                                label = { Text(String.format(Locale.KOREA, "%02d:%02d", h, m), fontSize = 12.sp) }
+                            )
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                ToggleRow(
-                    title = "알람 소리·진동으로 알림",
-                    subtitle = "끄면 소리 없이 상단 브리핑 알림만 조용히 띄웁니다.",
-                    checked = settings.morningAlarmPlaySound,
-                    palette = palette,
-                    onCheckedChange = { sound ->
-                        onUpdateSettings { it.copy(morningAlarmPlaySound = sound) }
-                    }
-                )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ToggleRow(
+                        title = "알람 소리·진동으로 알림",
+                        subtitle = "끄면 소리 없이 상단 브리핑 알림만 조용히 띄웁니다.",
+                        checked = settings.morningAlarmPlaySound,
+                        palette = palette,
+                        onCheckedChange = { sound ->
+                            onUpdateSettings { it.copy(morningAlarmPlaySound = sound) }
+                        }
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
@@ -244,11 +256,8 @@ fun SettingsScreen(
                 }
             }
         }
-
-        // 1. 칩 문구 · 제목 · 본문 설정
-        item {
+        if (page == SettingPage.BAR) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("Now Bar 칩 문구 · 제목 · 본문", palette)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
@@ -382,71 +391,6 @@ fun SettingsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "화면 스타일",
-                    color = palette.textPrimary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.jungur1.todobriefing.model.VisualTheme.entries.forEach { style ->
-                        FilterChip(
-                            selected = settings.visualTheme == style,
-                            onClick = { onUpdateSettings { it.copy(visualTheme = style) } },
-                            label = { Text(style.label) }
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "화면 밝기",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.themeMode == mode,
-                            onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
-                            label = { Text(mode.label, fontSize = 12.sp) }
-                        )
-                    }
-                }
-
-                SectionHeader("플래너와 조작", palette)
-                ToggleRow("하단 탭", "오늘·달력·기록을 바로 엽니다. 끄면 기존 모두보기 방식을 사용합니다.",
-                    settings.bottomTabs, palette) { value -> onUpdateSettings { it.copy(bottomTabs=value) } }
-                ToggleRow("풍경에 날씨 표시", "하루 풍경 배경에 기존 날씨 정보로 구름·비·눈을 표시합니다.",
-                    settings.weatherScene, palette) { value -> onUpdateSettings { it.copy(weatherScene=value) } }
-                ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
-                    checked = settings.showMilestones, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })
-                ToggleRow(title = "위젯에 디데이 표시", subtitle = "홈 화면에 가장 가까운 기념일과 이름 표시",
-                    checked = settings.widgetMilestone, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(widgetMilestone = value) } })
-                ToggleRow(title = "기록과 통계", subtitle = "주간·월간 완료율과 카테고리별 현황",
-                    checked = settings.showReports, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showReports = value) } })
-                ToggleRow(title = "고급 반복", subtitle = "기간과 반복 주기를 지정해 날짜별 할 일 생성",
-                    checked = settings.showSeries, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showSeries = value) } })
-                ToggleRow(title = "일기 사진", subtitle = "기기에 저장된 사진 여러 장 연결",
-                    checked = settings.showPhotos, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showPhotos = value) } })
-                ToggleRow(title = "기존 스톱워치 표시", subtitle = "기존 누적 기록 유지, 실행 중이면 항상 정지 가능",
-                    checked = settings.showElapsed, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showElapsed = value) } })
-                ToggleRow(title = "할 일 스와이프", subtitle = "끌어서 완료 또는 왼쪽 동작 실행",
-                    checked = settings.allowSwipe, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(allowSwipe = value) } })
-                ToggleRow(title = "왼쪽으로 밀어 내일로", subtitle = "끄면 기존 삭제 방식. 반복·완료·시간 지정 항목은 이월 제외",
-                    checked = settings.swipeTomorrow, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(swipeTomorrow = value) } })
-                ToggleRow(title = "길게 밀어 바로 실행", subtitle = "끄면 밀어서 버튼만 열기",
-                    checked = settings.swipeCommit, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(swipeCommit = value) } })
-                Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
                     title = "일정이 있을 때만 Now Bar 알림 표시",
                     subtitle = "시작 15분 전부터 종료 5분 후까지 표시합니다. 종일 일정은 제외하며, 끄면 아래 시간대 내내 표시합니다.",
@@ -475,11 +419,111 @@ fun SettingsScreen(
                 }
             }
         }
+        if (page == SettingPage.STYLE) item {
+            GlassCard(palette, reduceTransparency) {
+                Text(
+                    text = "화면 스타일",
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                ThemeGallery(settings, palette, reduceTransparency) { style ->
+                    onUpdateSettings { it.copy(visualTheme = style) }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "화면 밝기",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
+                            label = { Text(mode.label, fontSize = 12.sp) }
+                        )
+                    }
+                }
+                if (settings.visualTheme == com.jungur1.todobriefing.model.VisualTheme.HORIZON) {
+                    ToggleRow("풍경에 날씨 표시", "하루 풍경 배경에 기존 날씨 정보로 구름·비·눈을 표시합니다.",
+                        settings.weatherScene, palette) { value -> onUpdateSettings { it.copy(weatherScene=value) } }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                ToggleRow(
+                    title = "투명도 줄이기 (고대비 카드)",
+                    subtitle = if (isPowerSaveMode) {
+                        "기기 절전 모드가 켜져 있어 자동으로 고대비 불투명 카드가 적용 중입니다."
+                    } else {
+                        "리퀴드 글래스 반투명 효과를 끄고 불투명 카드로 표시합니다."
+                    },
+                    checked = settings.reduceTransparency || isPowerSaveMode,
+                    palette = palette,
+                    onCheckedChange = { reduce ->
+                        onUpdateSettings { it.copy(reduceTransparency = reduce) }
+                    }
+                )
+            }
+        }
+        if (page == SettingPage.HOME) item {
+            GlassCard(palette, reduceTransparency) {
+                ToggleRow("하단 탭", "오늘·달력·기록을 바로 엽니다. 끄면 기존 모두보기 방식을 사용합니다.",
+                    settings.bottomTabs, palette) { value -> onUpdateSettings { it.copy(bottomTabs=value) } }
 
-        // 2. 뮤이 아침 브리핑 연동 (HTTPS API / Drive SAF 파일)
-        item {
+                ToggleRow("날씨 카드", "오늘 기온과 예보", settings.showWeather, palette) { v ->
+                    onUpdateSettings { it.copy(showWeather = v) }
+                }
+                ToggleRow("오늘 일정", "오늘의 캘린더 카드", settings.showTodayEvents, palette) { v ->
+                    onUpdateSettings { it.copy(showTodayEvents = v) }
+                }
+                ToggleRow("내일 일정", "내일의 캘린더 카드", settings.showTomorrowEvents, palette) { v ->
+                    onUpdateSettings { it.copy(showTomorrowEvents = v) }
+                }
+                ToggleRow("할 일 컴팩트 보기", "카드 여백을 줄여 더 많이 표시합니다.", settings.compactTodoLayout, palette) { v ->
+                    onUpdateSettings { it.copy(compactTodoLayout = v) }
+                }
+            }
+        }
+        if (page == SettingPage.PLAN) item {
+            GlassCard(palette, reduceTransparency) {
+                ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
+                    checked = settings.showMilestones, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })
+                ToggleRow(title = "위젯에 디데이 표시", subtitle = "홈 화면에 가장 가까운 기념일과 이름 표시",
+                    checked = settings.widgetMilestone, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(widgetMilestone = value) } })
+                ToggleRow(title = "기록과 통계", subtitle = "주간·월간 완료율과 카테고리별 현황",
+                    checked = settings.showReports, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showReports = value) } })
+                ToggleRow(title = "고급 반복", subtitle = "기간과 반복 주기를 지정해 날짜별 할 일 생성",
+                    checked = settings.showSeries, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showSeries = value) } })
+                ToggleRow(title = "일기 사진", subtitle = "기기에 저장된 사진 여러 장 연결",
+                    checked = settings.showPhotos, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showPhotos = value) } })
+                ToggleRow(title = "기존 스톱워치 표시", subtitle = "기존 누적 기록 유지, 실행 중이면 항상 정지 가능",
+                    checked = settings.showElapsed, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showElapsed = value) } })
+            }
+        }
+        if (page == SettingPage.SWIPE) item {
+            GlassCard(palette, reduceTransparency) {
+                ToggleRow(title = "할 일 스와이프", subtitle = "끌어서 완료 또는 왼쪽 동작 실행",
+                    checked = settings.allowSwipe, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(allowSwipe = value) } })
+                if (settings.allowSwipe) {
+                    ToggleRow(title = "왼쪽으로 밀어 내일로", subtitle = "끄면 기존 삭제 방식. 반복·완료·시간 지정 항목은 이월 제외",
+                        checked = settings.swipeTomorrow, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(swipeTomorrow = value) } })
+                    ToggleRow(title = "길게 밀어 바로 실행", subtitle = "끄면 밀어서 버튼만 열기",
+                        checked = settings.swipeCommit, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(swipeCommit = value) } })
+                }
+            }
+        }
+        if (page == SettingPage.FEED) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("뮤이 아침 브리핑 연동", palette)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "할 일·일정·날씨를 HTTPS API(myui-status 등) 또는 Google Drive 파일(.json/.md)에서 받아옵니다.",
@@ -699,10 +743,8 @@ fun SettingsScreen(
             }
         }
 
-        // 2-1. 전용 투두 서버 (뮤이·요이가 MCP로 같이 읽고 쓰는 할 일)
-        item {
+        if (page == SettingPage.SERVER) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("전용 투두 서버", palette)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "앱 할 일을 개인 투두 서버와 맞춥니다. 뮤이·요이가 MCP로 넣은 할 일이 여기 뜨고, 앱에서 체크·편집·삭제한 내용이 서버에도 반영됩니다. 앱을 열 때와 할 일을 바꿀 때, 15분마다 맞춥니다.",
@@ -711,41 +753,52 @@ fun SettingsScreen(
                     lineHeight = 17.sp
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = todoServerUrlInput,
-                    onValueChange = { todoServerUrlInput = it },
-                    label = { Text("투두 서버 주소 (https:// 전용)") },
-                    placeholder = { Text("https://todo-mcp.example.workers.dev") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = todoServerTokenInput,
-                    onValueChange = { todoServerTokenInput = it },
-                    label = { Text("앱 토큰 (이 기기 비공개 저장소에만 보관)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                var editServer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                val advanced = editServer || !settings.todoServerEnabled
+                if (settings.todoServerEnabled) {
+                    TextButton({ editServer = !editServer }) {
+                        Text(if (editServer) "고급 설정 접기" else "고급 설정 · 서버 주소와 인증")
+                    }
+                }
+                if (advanced) {
+                    OutlinedTextField(
+                        value = todoServerUrlInput,
+                        onValueChange = { todoServerUrlInput = it },
+                        label = { Text("투두 서버 주소 (https:// 전용)") },
+                        placeholder = { Text("https://todo-mcp.example.workers.dev") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = todoServerTokenInput,
+                        onValueChange = { todoServerTokenInput = it },
+                        label = { Text("앱 토큰 (이 기기 비공개 저장소에만 보관)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = { onSaveTodoServer(todoServerUrlInput.trim(), todoServerTokenInput.trim()) },
-                        enabled = !briefingSyncState.isTodoServerSyncing,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            when {
-                                briefingSyncState.isTodoServerSyncing -> "동기화 중..."
-                                settings.todoServerEnabled -> "저장 및 지금 동기화"
-                                else -> "연결하고 동기화"
-                            }
-                        )
-                    }
+                    if (advanced) {
+                        Button(
+                            onClick = { onSaveTodoServer(todoServerUrlInput.trim(), todoServerTokenInput.trim()) },
+                            enabled = !briefingSyncState.isTodoServerSyncing,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                when {
+                                    briefingSyncState.isTodoServerSyncing -> "동기화 중..."
+                                    settings.todoServerEnabled -> "저장 및 지금 동기화"
+                                    else -> "연결하고 동기화"
+                                }
+                            )
+                        }
+                }
                     if (settings.todoServerEnabled) {
                         OutlinedButton(
                             onClick = onSyncTodoServerNow,
@@ -754,15 +807,17 @@ fun SettingsScreen(
                         ) {
                             Text("지금 동기화", fontSize = 12.sp)
                         }
-                        OutlinedButton(
-                            onClick = {
-                                todoServerTokenInput = ""
-                                onDisableTodoServer()
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text("연동 끄기", fontSize = 12.sp)
-                        }
+                    if (advanced) {
+                            OutlinedButton(
+                                onClick = {
+                                    todoServerTokenInput = ""
+                                    onDisableTodoServer()
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("연동 끄기", fontSize = 12.sp)
+                            }
+                }
                     }
                 }
                 if (settings.lastTodoServerSyncStatus.isNotBlank()) {
@@ -788,10 +843,8 @@ fun SettingsScreen(
             }
         }
 
-        // 3. 실데이터 · 자동 갱신 · 화면 설정
-        item {
+        if (page == SettingPage.REFRESH) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("자동 갱신 · 실데이터 · 화면", palette)
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
@@ -821,47 +874,34 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-                ToggleRow(
-                    title = "투명도 줄이기 (고대비 카드)",
-                    subtitle = if (isPowerSaveMode) {
-                        "기기 절전 모드가 켜져 있어 자동으로 고대비 불투명 카드가 적용 중입니다."
-                    } else {
-                        "리퀴드 글래스 반투명 효과를 끄고 불투명 카드로 표시합니다."
-                    },
-                    checked = settings.reduceTransparency || isPowerSaveMode,
-                    palette = palette,
-                    onCheckedChange = { reduce ->
-                        onUpdateSettings { it.copy(reduceTransparency = reduce) }
-                    }
-                )
             }
         }
-
-        // 3. 앱 업데이트
-        item {
+        if (page == SettingPage.UPDATE) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("앱 업데이트", palette)
                 val ctx = LocalContext.current
                 val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
                 var draft by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf(if (store.configured) "토큰 저장됨" else "익명 조회") }
-                OutlinedTextField(
-                    value = draft, onValueChange = { draft = it.trim() }, singleLine = true,
-                    label = { Text("GitHub 읽기 전용 토큰 (선택)") },
-                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !updaterState.isChecking && draft.isNotBlank(), onClick = {
-                        message = runCatching { store.save(draft); draft = ""; "토큰 저장됨" }
-                            .getOrDefault("토큰 저장 실패")
-                    }) { Text("토큰 저장") }
-                    Button(enabled = !updaterState.isChecking && store.configured, onClick = {
-                        message = runCatching { store.save(""); draft = ""; "익명 조회" }
-                            .getOrDefault("설정 변경 실패")
-                    }) { Text("인증 해제") }
+                var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                TextButton({ advanced = !advanced }) { Text(if (advanced) "고급 설정 접기" else "고급 설정 · GitHub 인증") }
+                if (advanced) {
+                    OutlinedTextField(
+                        value = draft, onValueChange = { draft = it.trim() }, singleLine = true,
+                        label = { Text("GitHub 읽기 전용 토큰 (선택)") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !updaterState.isChecking && draft.isNotBlank(), onClick = {
+                            message = runCatching { store.save(draft); draft = ""; "토큰 저장됨" }
+                                .getOrDefault("토큰 저장 실패")
+                        }) { Text("토큰 저장") }
+                        Button(enabled = !updaterState.isChecking && store.configured, onClick = {
+                            message = runCatching { store.save(""); draft = ""; "익명 조회" }
+                                .getOrDefault("설정 변경 실패")
+                        }) { Text("인증 해제") }
+                    }
                 }
                 Text("$message · 조회 결과 5분 캐시", color = palette.textSecondary)
                 Spacer(modifier = Modifier.height(6.dp))
@@ -938,10 +978,8 @@ fun SettingsScreen(
             }
         }
 
-        // 5. 제품 타깃 및 개인정보 안내
-        item {
+        if (page == SettingPage.ABOUT) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                SectionHeader("제품 소개 및 개인정보", palette)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.target_statement),
@@ -952,11 +990,15 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "모든 캘린더 일정과 할 일 데이터는 외부 서버로 전송되지 않고 기기 안에서만 처리됩니다.",
+                    text = "투두 서버 연동을 켜면 할 일과 일기 내용이 설정한 서버와 동기화됩니다. 일기에 연결한 사진은 기기에 남습니다.",
                     color = palette.textSecondary,
                     fontSize = 12.sp
                 )
             }
+        }
+
+        if (page.defaults(settings) != settings) item {
+            TextButton({ confirm = true }) { Text("이 화면의 기본값 복원") }
         }
     }
 }
