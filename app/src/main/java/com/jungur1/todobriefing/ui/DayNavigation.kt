@@ -29,12 +29,18 @@ import java.time.LocalDate
 internal enum class DayTab(val title:String) { HOME("오늘"), CALENDAR("달력"), LOG("기록") }
 
 @Composable
-internal fun DayNavigation(p:TimeGlassPalette, tab:DayTab, select:(DayTab)->Unit, add:()->Unit) {
+internal fun DayNavigation(c:com.jungur1.todobriefing.model.Controls, p:TimeGlassPalette, tab:DayTab, select:(DayTab)->Unit, add:()->Unit) {
     Surface(color=p.solidFallbackFill, shape=RoundedCornerShape(30.dp),
         modifier=Modifier.padding(horizontal=14.dp, vertical=6.dp),shadowElevation=4.dp) {
         Row(Modifier.fillMaxWidth().padding(6.dp).selectableGroup(),
             verticalAlignment=Alignment.CenterVertically) {
-            DayTab.entries.forEach { dest ->
+            @Composable fun AddButton() {
+                IconButton(onClick=add,modifier=Modifier.size(50.dp).background(p.accent,CircleShape)) {
+                    Icon(Icons.Rounded.Add,"할 일 추가",tint=choiceTextColor(p.accent))
+                }
+            }
+            if(c.leftHand) AddButton()
+            c.tabs.mapNotNull { key -> DayTab.entries.find { it.name == key } }.forEach { dest ->
                 val active=dest==tab
                 val ink=if(active) p.accent else p.textSecondary
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(23.dp))
@@ -51,10 +57,7 @@ internal fun DayNavigation(p:TimeGlassPalette, tab:DayTab, select:(DayTab)->Unit
                         fontWeight=if(active) FontWeight.Bold else FontWeight.Medium)
                 }
             }
-            Spacer(Modifier.width(6.dp))
-            IconButton(onClick=add,modifier=Modifier.size(50.dp).background(p.accent,CircleShape)) {
-                Icon(Icons.Rounded.Add,"할 일 추가",tint=choiceTextColor(p.accent))
-            }
+            if(!c.leftHand) AddButton()
         }
     }
 }

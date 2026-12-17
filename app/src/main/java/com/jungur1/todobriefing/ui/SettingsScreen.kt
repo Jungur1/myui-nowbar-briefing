@@ -484,6 +484,7 @@ fun SettingsScreen(
                 ToggleRow("할 일 컴팩트 보기", "카드 여백을 줄여 더 많이 표시합니다.", settings.compactTodoLayout, palette) { v ->
                     onUpdateSettings { it.copy(compactTodoLayout = v) }
                 }
+                ControlEditor(settings, palette, true, onUpdateSettings)
             }
         }
         if (page == SettingPage.PLAN) item {
@@ -513,14 +514,7 @@ fun SettingsScreen(
                 ToggleRow(title = "할 일 스와이프", subtitle = "끌어서 완료 또는 왼쪽 동작 실행",
                     checked = settings.allowSwipe, palette = palette,
                     onCheckedChange = { value -> onUpdateSettings { it.copy(allowSwipe = value) } })
-                if (settings.allowSwipe) {
-                    ToggleRow(title = "왼쪽으로 밀어 내일로", subtitle = "끄면 기존 삭제 방식. 반복·완료·시간 지정 항목은 이월 제외",
-                        checked = settings.swipeTomorrow, palette = palette,
-                        onCheckedChange = { value -> onUpdateSettings { it.copy(swipeTomorrow = value) } })
-                    ToggleRow(title = "길게 밀어 바로 실행", subtitle = "끄면 밀어서 버튼만 열기",
-                        checked = settings.swipeCommit, palette = palette,
-                        onCheckedChange = { value -> onUpdateSettings { it.copy(swipeCommit = value) } })
-                }
+                ControlEditor(settings, palette, false, onUpdateSettings)
             }
         }
         if (page == SettingPage.FEED) item {

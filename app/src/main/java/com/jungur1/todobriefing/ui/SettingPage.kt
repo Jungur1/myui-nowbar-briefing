@@ -5,7 +5,7 @@ import com.jungur1.todobriefing.model.BriefingSettings
 internal enum class SettingPage(val group: String, val title: String, val hint: String, val keywords: String = "") {
     STYLE("개인화", "테마와 화면", "화면 스타일 · 밝기 · 날씨 효과", "사진 글꼴 글자 그림자 색상 모서리 프리셋 주말 자동 간격 야간 애니메이션 다크 라이트 시스템 OLED 유리 심플 글래스 하루 풍경 파스텔 투명도 고대비 배경"),
     HOME("개인화", "홈 화면과 하단 탭", "날씨와 일정 카드 · 할 일 간격", "오늘 내일 컴팩트 배치 모두보기"),
-    SWIPE("개인화", "스와이프", "왼쪽 동작 · 길게 밀기", "제스처 삭제 내일 이월 바로 실행"),
+    SWIPE("개인화", "스와이프", "왼쪽 동작 · 길게 밀기", "제스처 두번 탭 길게 누르기 진동 피드백 왼손 연습 실행 거리 감도 당겨서 새로고침 삭제 내일 이월 바로 실행"),
     PLAN("개인화", "플래너와 기록", "디데이 · 반복 · 통계 · 일기 사진", "위젯 기념일 완료율 고급 스톱워치"),
     ALARM("알림", "아침 브리핑 알람", "시간 · 소리와 진동 · 알림 테스트", "정확한 권한 모닝"),
     BAR("알림", "Now Bar", "칩 문구 · 잠금화면 · 표시 시간", "나우바 제목 본문 개인정보 요약 일정 정책 수동 알림"),
@@ -25,9 +25,10 @@ internal enum class SettingPage(val group: String, val title: String, val hint: 
         return when (this) {
             STYLE -> s.copy(personal=d.personal, visualTheme=d.visualTheme, themeMode=d.themeMode,
                 weatherScene=d.weatherScene, reduceTransparency=d.reduceTransparency)
-            HOME -> s.copy(bottomTabs=d.bottomTabs, showWeather=d.showWeather, showTodayEvents=d.showTodayEvents,
+            HOME -> s.copy(homeSectionOrder=d.homeSectionOrder, controls=s.controls.copy(tabs=d.controls.tabs, start="HOME",hidden=emptySet(),folded=emptySet(),limit=5,done=false), bottomTabs=d.bottomTabs, showWeather=d.showWeather, showTodayEvents=d.showTodayEvents,
                 showTomorrowEvents=d.showTomorrowEvents, compactTodoLayout=d.compactTodoLayout)
-            SWIPE -> s.copy(allowSwipe=d.allowSwipe, swipeTomorrow=d.swipeTomorrow, swipeCommit=d.swipeCommit)
+            SWIPE -> s.copy(controls=d.controls.copy(tabs=s.controls.tabs,start=s.controls.start,hidden=s.controls.hidden,limit=s.controls.limit,
+                done=s.controls.done,folded=s.controls.folded,taskOrder=s.controls.taskOrder), allowSwipe=d.allowSwipe, swipeTomorrow=d.swipeTomorrow, swipeCommit=d.swipeCommit)
             PLAN -> s.copy(showMilestones=d.showMilestones, widgetMilestone=d.widgetMilestone,
                 showReports=d.showReports, showSeries=d.showSeries, showPhotos=d.showPhotos, showElapsed=d.showElapsed)
             ALARM -> s.copy(morningAlarmEnabled=d.morningAlarmEnabled, morningAlarmHour=d.morningAlarmHour,

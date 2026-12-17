@@ -134,6 +134,7 @@ class BriefingStore(private val context: Context) {
         val ALLOWSWIPE = booleanPreferencesKey("planner_allowSwipe")
         val SWIPETOMORROW = booleanPreferencesKey("planner_swipeTomorrow")
         val SWIPECOMMIT = booleanPreferencesKey("planner_swipeCommit")
+        val CONTROLS = stringPreferencesKey("row_controls")
         val PERSONAL = stringPreferencesKey("personal_style")
         val VISUAL_THEME = stringPreferencesKey("visual_theme")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -540,6 +541,7 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.ALLOWSWIPE] = next.allowSwipe
             prefs[Keys.SWIPETOMORROW] = next.swipeTomorrow
             prefs[Keys.SWIPECOMMIT] = next.swipeCommit
+            prefs[Keys.CONTROLS] = next.controls.encode()
             prefs[Keys.PERSONAL] = next.personal.encode()
             prefs[Keys.VISUAL_THEME] = next.visualTheme.key
             prefs[Keys.THEME_MODE] = next.themeMode.name
@@ -771,6 +773,7 @@ class BriefingStore(private val context: Context) {
             allowSwipe = prefs[Keys.ALLOWSWIPE] ?: true,
             swipeTomorrow = prefs[Keys.SWIPETOMORROW] ?: false,
             swipeCommit = prefs[Keys.SWIPECOMMIT] ?: true,
+            controls = com.jungur1.todobriefing.model.Controls.decode(prefs[Keys.CONTROLS]),
             personal = com.jungur1.todobriefing.model.PersonalStyle.decode(prefs[Keys.PERSONAL]),
             visualTheme = com.jungur1.todobriefing.model.VisualTheme.restore(prefs[Keys.VISUAL_THEME]),
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,

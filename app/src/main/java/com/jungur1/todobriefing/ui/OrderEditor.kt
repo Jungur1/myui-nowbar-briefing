@@ -22,10 +22,11 @@ import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 
 @Composable
 internal fun OrderEditor(names: List<String>, sections: List<HomeSection>, palette: TimeGlassPalette,
-    cancel: () -> Unit, save: (List<String>, List<HomeSection>) -> Unit) {
+    rows: List<com.jungur1.todobriefing.model.BriefingTodo>, cancel: () -> Unit, save: (List<String>, List<HomeSection>, List<String>) -> Unit) {
     var lists by remember { mutableStateOf(names) }
     var cards by remember { mutableStateOf(sections) }
-    val done = { save(lists, cards) }
+    var tasks by remember { mutableStateOf(rows) }
+    val done = { save(lists, cards, tasks.map { it.id }) }
     androidx.activity.compose.BackHandler(onBack = done)
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -39,12 +40,14 @@ internal fun OrderEditor(names: List<String>, sections: List<HomeSection>, palet
             Spacer(Modifier.height(18.dp))
             Text("홈 카드", color = palette.accent)
             DragRows(cards, palette, { it.label }) { cards = it }
+            Text("선택한 날의 할 일 · 목록 안에서 정렬", color = palette.accent)
+            DragRows(tasks, palette, { it.title }) { tasks = it }
         }
     }
 }
 
 @Composable
-private fun <T> DragRows(rows: List<T>, palette: TimeGlassPalette, label: (T) -> String, update: (List<T>) -> Unit) {
+internal fun <T> DragRows(rows: List<T>, palette: TimeGlassPalette, label: (T) -> String, update: (List<T>) -> Unit) {
     val height = with(LocalDensity.current) { 52.dp.roundToPx().toFloat() }
     var source by remember { mutableIntStateOf(-1) }
     var target by remember { mutableIntStateOf(-1) }

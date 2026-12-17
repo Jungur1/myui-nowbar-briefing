@@ -270,6 +270,9 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             AppScreen.BRIEFING -> BriefingScreen(
+                                saveRows = { ids -> lifecycleScope.launch {
+                                    store.updateSettings { s -> s.copy(controls=s.controls.copy(taskOrder=(ids + s.controls.taskOrder).distinct().take(2000))) }
+                                } },
                                 saveOrder = { names, cards -> lifecycleScope.launch { store.saveOrder(names, cards) } },
                                 pendingDone = pending.mapValues { it.value.second },
                                 todos = stored.todos, scheduled = stored.scheduled, allTodos = stored.allTodos,
@@ -354,7 +357,7 @@ class MainActivity : ComponentActivity() {
                                     lifecycleScope.launch {
                                         val deleted = store.deleteTodo(id)
                                         scheduleTodoSync(false)
-                                        if (deleted != null) showDeleteUndoSnackbar(deleted)
+                                        if (deleted != null) showDeleteUndoSnackbar(deleted, stored.settings.controls.undo)
                                     }
                                 },
                                 onCreateRows = { rows -> lifecycleScope.launch { store.addRows(rows); scheduleTodoSync(true) } },
@@ -364,7 +367,7 @@ class MainActivity : ComponentActivity() {
                                         if (previous.isNotEmpty()) {
                                             scheduleTodoSync(true)
                                             val label = if (date == "backlog") "보관함" else date
-                                            val result = withTimeoutOrNull(6000L) {
+                                            val result = withTimeoutOrNull(stored.settings.controls.undo * 1000L) {
                                                 snackbarHostState.showSnackbar(
                                                     message = "${previous.size}건 이동 · $label",
                                                     actionLabel = "되돌리기", duration = SnackbarDuration.Indefinite)
@@ -610,11 +613,11 @@ class MainActivity : ComponentActivity() {
     }
 
     /** 삭제 직후 5초 동안 되돌리기 스낵바를 보여준다. 새로 지우면 이전 스낵바는 닫고 새로 띄운다. */
-    private fun showDeleteUndoSnackbar(deleted: BriefingStore.DeletedTodo) {
+    private fun showDeleteUndoSnackbar(deleted: BriefingStore.DeletedTodo, seconds: Int) {
         undoSnackbarJob?.cancel()
         snackbarHostState.currentSnackbarData?.dismiss()
         undoSnackbarJob = lifecycleScope.launch {
-            val result = withTimeoutOrNull(5_000L) {
+            val result = withTimeoutOrNull(seconds * 1000L) {
                 snackbarHostState.showSnackbar(
                     message = "'${deleted.todo.title}' 삭제됨",
                     actionLabel = "되돌리기",
