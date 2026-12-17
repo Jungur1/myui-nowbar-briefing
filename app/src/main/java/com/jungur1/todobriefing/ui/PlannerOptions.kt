@@ -41,13 +41,7 @@ internal fun PlannerOptions(s:BriefingSettings, p:TimeGlassPalette, trash:List<B
                 StyleOptions("목록 색",a.colors[key] ?: -1,listOf(-1 to "기본",0 to "파랑",1 to "민트",2 to "빨강",3 to "보라",4 to "주황",5 to "분홍")) { v -> edit { it.copy(colors=it.colors+(key to v)) } }
             }
         }
-        "달력" -> {
-            ToggleRow("월요일부터 시작","끄면 일요일부터 표시합니다.",a.monday,p) { v -> edit { it.copy(monday=v) } }
-            ToggleRow("주간 보기","선택한 주의 날짜를 표시합니다.",a.week,p) { v -> edit { it.copy(week=v) } }
-            ToggleRow("완료율 표시","남은 개수 대신 완료율을 표시합니다.",a.percent,p) { v -> edit { it.copy(percent=v) } }
-            Text("달력 집계와 목록에서 제외할 카테고리")
-            Choices(s.categoryOrder,{it in a.hidden}) { name -> edit { it.copy(hidden=if(name in it.hidden) it.hidden-name else it.hidden+name) } }
-        }
+        "달력" -> CalendarOptions(s,p,update)
         "리포트" -> {
             StyleOptions("기록 탭 집계",a.stats,listOf("" to "전체","task" to "일반 할 일","routine" to "반복만")) { v -> edit { it.copy(stats=v) } }
             ToggleRow("주간","이번 주 완료율",a.showWeek,p) { v -> edit { it.copy(showWeek=v) } }

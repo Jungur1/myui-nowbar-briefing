@@ -114,7 +114,7 @@ internal fun TodoMonthGrid(
                     val position = week * 7 + column - offset
                     val day = if (position == selectedDate.dayOfMonth - 1) localDays[position] else days.getOrNull(position)
                     if (day == null) Spacer(Modifier.weight(1f))
-                    else DayCell(plan.percent, day, day.date == selectedDate, day.date.toString() in notes, palette, colors, Modifier.weight(1f)) {
+                    else DayCell(plan, day, day.date == selectedDate, day.date.toString() in notes, palette, colors, Modifier.weight(1f)) {
                         onSelect(day.date)
                     }
                 }
@@ -137,8 +137,8 @@ internal fun TodoMonthGrid(
 }
 
 @Composable
-private fun DayCell(
-    percent:Boolean,
+internal fun DayCell(
+    plan:com.jungur1.todobriefing.model.PlannerPrefs,
     day: TodoCalendarDay,
     isSelected: Boolean,
     hasNote: Boolean,
@@ -148,40 +148,56 @@ private fun DayCell(
     onClick: () -> Unit
 ) {
     val isToday = day.date == day.today
-    val ink=if(isSelected) choiceTextColor(palette.accent) else palette.textPrimary
+    val c=plan.calendar
+    val label=c.label(day.date.toEpochDay()-day.today.toEpochDay(),day.total,day.remaining,plan.percent)
+    val accent=when(day.date.dayOfWeek.value) { 6 -> c.sat; 7 -> c.sun; else -> "default" }
+    val ink=if(isSelected) choiceTextColor(palette.accent) else when(accent) {
+        "red" -> palette.danger
+        "blue" -> if(palette.isDark) Color(0xFF90C9FF) else Color(0xFF2457AD)
+        "accent" -> palette.accent
+        else -> palette.textPrimary
+    }
     Column(modifier.padding(horizontal=1.dp,vertical=2.dp).clip(RoundedCornerShape(15.dp))
-        .background(if(isSelected) palette.accent else if(isToday) palette.accentSoft else Color.Transparent)
-        .then(if(isToday && !isSelected) Modifier.border(1.dp,palette.accent,RoundedCornerShape(15.dp)) else Modifier)
+        .background(if(isSelected) palette.accent else if(isToday && c.today!="line") palette.accentSoft else Color.Transparent)
+        .then(if(isToday && !isSelected && c.today=="border") Modifier.border(1.dp,palette.accent,RoundedCornerShape(15.dp)) else Modifier)
         .clickable(role=Role.Button,onClickLabel="할 일 보기",onClick=onClick)
         .clearAndSetSemantics {
-            contentDescription=day.description + (if(hasNote) ", 일기 있음" else "") +
+            contentDescription=day.description + (if(hasNote && c.note!="hide") ", 일기 있음" else "") +
                 day.categories.entries.joinToString("") { ", ${it.key} ${it.value}개" }
             selected=isSelected
-        }.heightIn(min=52.dp).padding(vertical=4.dp),
+        }.heightIn(min=c.height.dp).padding(vertical=if(c.height<50) 1.dp else 4.dp),
         horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
         Box(contentAlignment=Alignment.Center) {
             Text(day.date.dayOfMonth.toString(),fontSize=14.sp,lineHeight=18.sp,
                 fontWeight=if(isSelected || isToday) FontWeight.Bold else FontWeight.Medium,color=ink)
-            if(hasNote) Spacer(Modifier.align(Alignment.TopEnd).offset(x=5.dp).size(4.dp).background(ink,CircleShape))
+            if(isToday && c.today=="line") Spacer(Modifier.align(Alignment.BottomCenter).width(14.dp).height(2.dp).background(if(isSelected) ink else palette.accent))
+            if(hasNote && c.note=="book") Text("📖",Modifier.align(Alignment.TopEnd).offset(x=8.dp,y=(-3).dp),fontSize=8.sp,lineHeight=9.sp)
+            if(hasNote && c.note=="dot") Spacer(Modifier.align(Alignment.TopEnd).offset(x=5.dp).size(4.dp).background(ink,CircleShape))
         }
         Box(Modifier.fillMaxWidth().height(23.dp),contentAlignment=Alignment.Center) {
-            if(day.total>0) {
-                Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                    val label=when {
-                        day.showCheck || (day.date==day.today && day.remaining==0) -> "✓"
-                        percent && day.date<=day.today -> "${(day.total-day.remaining)*100/day.total}%"
-                        else -> day.count.toString()
-                    }
-                    BasicText(label,modifier=Modifier.height(16.dp),maxLines=1,
-                        style=TextStyle(color=if(isSelected) ink else if(label=="✓") palette.success else palette.textSecondary,
-                            fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center),
-                        autoSize=TextAutoSize.StepBased(minFontSize=7.sp,maxFontSize=11.sp))
-                    Row(Modifier.fillMaxWidth(.78f).height(4.dp).clip(CircleShape),
-                        horizontalArrangement=Arrangement.spacedBy(1.dp)) {
-                        day.categories.entries.sortedByDescending { it.value }.take(4).forEach { (name,n) ->
-                            Spacer(Modifier.weight(n.coerceAtLeast(1).toFloat()).fillMaxHeight()
-                                .background(colors[name] ?: palette.accent))
+            if(label!=null) {
+                if(label.isNotEmpty()) BasicText(label,modifier=if(c.mark=="ring") Modifier.widthIn(max=17.dp).height(15.dp) else Modifier.padding(bottom=6.dp).height(16.dp),maxLines=1,
+                    style=TextStyle(color=if(isSelected) ink else if(label=="✓") palette.success else palette.textSecondary,
+                        fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center),
+                    autoSize=TextAutoSize.StepBased(minFontSize=6.sp,maxFontSize=11.sp))
+                val entries=day.categories.entries.sortedByDescending { it.value }.take(4)
+                if(c.mark=="ring") {
+                    androidx.compose.foundation.Canvas(Modifier.size(21.dp)) {
+                        var start=-90f
+                        val sum=entries.sumOf { it.value }.coerceAtLeast(1)
+                        entries.forEach { (name,n) ->
+                            val arc=360f*n/sum
+                            drawArc(colors[name] ?: palette.accent,start,arc,false,
+                                style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+                            start+=arc
                         }
+                    }
+                } else Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth(.78f).height(4.dp).clip(CircleShape),
+                    horizontalArrangement=Arrangement.spacedBy(1.dp,Alignment.CenterHorizontally)) {
+                    entries.forEach { (name,n) ->
+                        val shape=if(c.mark=="dot") Modifier.size(4.dp).clip(CircleShape)
+                            else Modifier.weight(n.coerceAtLeast(1).toFloat()).fillMaxHeight()
+                        Spacer(shape.background(colors[name] ?: palette.accent))
                     }
                 }
             }

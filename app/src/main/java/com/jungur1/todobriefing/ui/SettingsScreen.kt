@@ -483,6 +483,9 @@ fun SettingsScreen(
                 ControlEditor(settings, palette, true, onUpdateSettings)
             }
         }
+        if (page == SettingPage.CALENDAR) item {
+            GlassCard(palette,reduceTransparency) { CalendarOptions(settings,palette,onUpdateSettings) }
+        }
         if (page == SettingPage.PLAN) item {
             GlassCard(palette, reduceTransparency) {
                 PlannerOptions(settings,palette,trash,restore,onUpdateSettings)

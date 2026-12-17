@@ -26,6 +26,7 @@ private fun SettingPage.icon() = when (this) {
     SettingPage.STYLE -> Icons.Rounded.Palette
     SettingPage.HOME -> Icons.Rounded.Dashboard
     SettingPage.SWIPE -> Icons.Rounded.Swipe
+    SettingPage.CALENDAR -> Icons.Rounded.CalendarMonth
     SettingPage.PLAN -> Icons.Rounded.AutoStories
     SettingPage.ALARM -> Icons.Rounded.Alarm
     SettingPage.WIDGET -> Icons.Rounded.Widgets

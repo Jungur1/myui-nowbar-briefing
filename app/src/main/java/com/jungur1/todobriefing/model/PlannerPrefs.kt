@@ -5,6 +5,7 @@ import java.time.LocalDate
 import com.jungur1.todobriefing.domain.canReschedule
 
 data class PlannerPrefs(
+    val calendar: CalendarStyle = CalendarStyle(),
     val trash:Boolean=false, val defaultList: String = "", val sort: String = "", val carry: Boolean = false, val start: Int = 0,
     val haptic: Boolean = true, val steps: Boolean = false, val quick: Boolean = false,
     val templates: List<String> = emptyList(), val monday: Boolean = false, val week: Boolean = false,
