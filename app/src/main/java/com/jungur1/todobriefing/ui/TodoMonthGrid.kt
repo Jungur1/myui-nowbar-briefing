@@ -1,12 +1,18 @@
 package com.jungur1.todobriefing.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.foundation.border
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,10 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -72,7 +75,7 @@ internal fun TodoMonthGrid(
             }
         }
     }
-    val colors = remember(index, summary) {
+    val colors = remember(index, summary, plan.colors) {
         val result = mutableMapOf<String, Color>()
         summary?.keys()?.forEach { key ->
             val groups = summary.getJSONObject(key).getJSONObject("categories")
@@ -85,12 +88,23 @@ internal fun TodoMonthGrid(
     }
     val offset = (days.first().date.dayOfWeek.value + if(plan.monday) 6 else 0) % 7
     val chosenWeek = (selectedDate.dayOfMonth - 1 + offset) / 7
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth()) {
+    val jump = if(plan.week) "주" else "달"
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+        .background(palette.solidFallbackFill).padding(horizontal=6.dp,vertical=10.dp)) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+            IconButton({ onSelect(if(plan.week) selectedDate.minusWeeks(1) else selectedDate.minusMonths(1)) }) {
+                Icon(Icons.Rounded.ChevronLeft,"이전 $jump",tint=palette.textPrimary)
+            }
+            Text("${month.year}년 ${month.monthValue}월",Modifier.weight(1f),
+                textAlign=TextAlign.Center,color=palette.textPrimary,fontWeight=FontWeight.Bold,fontSize=20.sp)
+            IconButton({ onSelect(if(plan.week) selectedDate.plusWeeks(1) else selectedDate.plusMonths(1)) }) {
+                Icon(Icons.Rounded.ChevronRight,"다음 $jump",tint=palette.textPrimary)
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(bottom=6.dp)) {
             (if(plan.monday) "월화수목금토일" else "일월화수목금토").forEach {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(it.toString(), fontSize = 12.sp, color = palette.textSecondary)
-                }
+                Text(it.toString(),Modifier.weight(1f),textAlign=TextAlign.Center,fontSize=12.sp,
+                    color=when(it) { '일' -> palette.danger; '토' -> palette.accent; else -> palette.textSecondary })
             }
         }
         repeat((offset + days.size + 6) / 7) { week ->
@@ -106,27 +120,18 @@ internal fun TodoMonthGrid(
                 }
             }
         }
-        Text(
-            "날짜 옆 점은 일기, ✓는 모두 완료, 원은 지난날 전체 할 일의 목록별 비율이에요.\n숫자는 오늘까지 남은 개수, 내일부터 예정 개수예요.",
-            color = palette.textSecondary, fontSize = 12.sp, lineHeight = 17.sp
-        )
-        if (plan.week) Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-            androidx.compose.material3.TextButton({ onSelect(selectedDate.minusWeeks(1)) }) { Text("이전 주") }
-            androidx.compose.material3.TextButton({ onSelect(selectedDate.plusWeeks(1)) }) { Text("다음 주") }
-        }
-        val chosen = days[selectedDate.dayOfMonth - 1]
-        if (chosen.total > 0) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${selectedDate.dayOfMonth}일 · 전체 ${chosen.total}개", color = palette.textPrimary,
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                chosen.categories.forEach { (name, count) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.size(9.dp).background((colors[name] ?: palette.accent), CircleShape))
-                        Text("$name ${count}개", modifier = Modifier.padding(start = 4.dp),
-                            fontSize = 13.sp, color = palette.textPrimary)
-                    }
-                }
-            }
+        val chosen = localDays[selectedDate.dayOfMonth - 1]
+        val completed = (chosen.total - chosen.remaining).coerceAtLeast(0)
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal=10.dp,vertical=10.dp),
+            color=palette.textSecondary.copy(alpha=.14f))
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically) {
+            Text("${selectedDate.dayOfMonth}일 ${"월화수목금토일"[selectedDate.dayOfWeek.value-1]}요일",
+                Modifier.weight(1f),color=palette.textPrimary,fontWeight=FontWeight.Bold)
+            Text(when {
+                chosen.total==0 -> "할 일 없음"
+                selectedDate>today -> "예정 ${chosen.total}개"
+                else -> "$completed / ${chosen.total} 완료"
+            },color=palette.accent,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
         }
     }
 }
@@ -143,50 +148,43 @@ private fun DayCell(
     onClick: () -> Unit
 ) {
     val isToday = day.date == day.today
-    Column(
-        modifier.clip(RoundedCornerShape(14.dp))
-            .background(if (isSelected) palette.accentSoft else Color.Transparent)
-            .clickable(role = Role.Button, onClickLabel = "할 일 보기", onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = day.description + if(hasNote) ", 일기 있음" else ""
-                selected = isSelected
-            }
-            .padding(vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            day.date.dayOfMonth.toString() + if(hasNote) "·" else "", fontSize = 14.sp, lineHeight = 18.sp,
-            color = if (isToday) palette.accent else palette.textPrimary,
-            fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal
-        )
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
-            if (day.showRing) {
-                Canvas(Modifier.matchParentSize()) {
-                    val width = 3.5.dp.toPx()
-                    val diameter = size.minDimension - width
-                    var start = -90f
-                    day.categories.forEach { (name, count) ->
-                        val sweep = 360f * count / day.total
-                        drawArc(
-                            color = (colors[name] ?: palette.accent).copy(alpha = 0.72f),
-                            startAngle = start, sweepAngle = sweep, useCenter = false,
-                            topLeft = Offset(center.x - diameter / 2, center.y - diameter / 2),
-                            size = Size(diameter, diameter), style = Stroke(width)
-                        )
-                        start += sweep
+    val ink=if(isSelected) choiceTextColor(palette.accent) else palette.textPrimary
+    Column(modifier.padding(horizontal=1.dp,vertical=2.dp).clip(RoundedCornerShape(15.dp))
+        .background(if(isSelected) palette.accent else if(isToday) palette.accentSoft else Color.Transparent)
+        .then(if(isToday && !isSelected) Modifier.border(1.dp,palette.accent,RoundedCornerShape(15.dp)) else Modifier)
+        .clickable(role=Role.Button,onClickLabel="할 일 보기",onClick=onClick)
+        .clearAndSetSemantics {
+            contentDescription=day.description + (if(hasNote) ", 일기 있음" else "") +
+                day.categories.entries.joinToString("") { ", ${it.key} ${it.value}개" }
+            selected=isSelected
+        }.heightIn(min=52.dp).padding(vertical=4.dp),
+        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+        Box(contentAlignment=Alignment.Center) {
+            Text(day.date.dayOfMonth.toString(),fontSize=14.sp,lineHeight=18.sp,
+                fontWeight=if(isSelected || isToday) FontWeight.Bold else FontWeight.Medium,color=ink)
+            if(hasNote) Spacer(Modifier.align(Alignment.TopEnd).offset(x=5.dp).size(4.dp).background(ink,CircleShape))
+        }
+        Box(Modifier.fillMaxWidth().height(23.dp),contentAlignment=Alignment.Center) {
+            if(day.total>0) {
+                Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                    val label=when {
+                        day.showCheck || (day.date==day.today && day.remaining==0) -> "✓"
+                        percent && day.date<=day.today -> "${(day.total-day.remaining)*100/day.total}%"
+                        else -> day.count.toString()
+                    }
+                    BasicText(label,modifier=Modifier.height(16.dp),maxLines=1,
+                        style=TextStyle(color=if(isSelected) ink else if(label=="✓") palette.success else palette.textSecondary,
+                            fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center),
+                        autoSize=TextAutoSize.StepBased(minFontSize=7.sp,maxFontSize=11.sp))
+                    Row(Modifier.fillMaxWidth(.78f).height(4.dp).clip(CircleShape),
+                        horizontalArrangement=Arrangement.spacedBy(1.dp)) {
+                        day.categories.entries.sortedByDescending { it.value }.take(4).forEach { (name,n) ->
+                            Spacer(Modifier.weight(n.coerceAtLeast(1).toFloat()).fillMaxHeight()
+                                .background(colors[name] ?: palette.accent))
+                        }
                     }
                 }
             }
-            if (day.showCheck) Text("✓", color = palette.accent, fontWeight = FontWeight.Bold)
-            else BasicText(
-                if(percent && day.date<=day.today && day.total>0) "${(day.total-day.remaining)*100/day.total}%" else day.count.toString(), modifier = Modifier.padding(if (day.showRing) 5.dp else 1.dp),
-                style = TextStyle(
-                    color = if (day.total == 0) palette.textSecondary else palette.textPrimary,
-                    fontWeight = if (day.total == 0) FontWeight.Normal else FontWeight.Bold
-                ),
-                autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 13.sp),
-                maxLines = 1
-            )
         }
     }
 }
