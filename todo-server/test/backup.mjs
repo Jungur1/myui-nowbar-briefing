@@ -35,7 +35,7 @@ try {
   await seed(src.db, "live", "한글\n복원");
   await seed(src.db, "gone", "deleted-private", 1);
   await src.db.prepare("UPDATE todos SET reminder=?,details=?,routine=1,completed_on='2026-12-17' WHERE id='live'")
-    .bind('["2026-12-17 06:00"]','{"weekdays":[1,3],"steps":[{"label":"작업","checked":true}],"elapsed":500}').run();
+    .bind('["2026-12-17 06:00"]','{"weekdays":[1,3],"rule":{"kind":"MONTHLY","start":"2026-12-01","end":"2027-01-31","interval":1,"days":[1,15]},"steps":[{"label":"작업","checked":true}],"elapsed":500}').run();
   await src.db.prepare("CREATE TABLE IF NOT EXISTS list_colors(name TEXT PRIMARY KEY,color INTEGER NOT NULL)").run();
   await src.db.prepare("INSERT INTO list_colors VALUES('학교',5)").run();
   await src.db.prepare("INSERT INTO journals VALUES('2026-12-17','일기',3)").run();

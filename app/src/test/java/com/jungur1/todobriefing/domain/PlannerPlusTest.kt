@@ -43,4 +43,17 @@ class PlannerPlusTest {
             assertTrue(maxOf(a,b)/minOf(a,b)>=4.5f)
         }
     }
+    @Test fun repeatSurvivesStorageAndServerRoundTrip() {
+        val schedule=Series(start,start.plusMonths(2),Cadence.BIWEEKLY,1,setOf(2,6))
+        val task=BriefingTodo("sample","루틴",date=start.toString(),isDailyRoutine=true,
+            details=TaskDetails(rule=schedule,steps=listOf(Step("준비"))))
+        val storeJson=com.jungur1.todobriefing.data.encodeTodos(listOf(task))
+        assertEquals(task.details,com.jungur1.todobriefing.data.decodeTodos(storeJson).single().details)
+        val client=com.jungur1.todobriefing.sync.TodoServerClient
+        val upserts=client.buildRequestBody(start.toString(),TodoServerMerge.Push(listOf(task),emptyList(),emptyList())).getJSONArray("upserts")
+        val received=client.parseResponse(org.json.JSONObject().put("todos",upserts).toString()).first.single()
+        assertEquals(task.details,received.details)
+        assertFalse(received.details.matches("2028-02-08"))
+        assertTrue(received.details.matches("2028-02-15"))
+    }
 }
