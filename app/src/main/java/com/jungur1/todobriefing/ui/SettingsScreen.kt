@@ -387,7 +387,7 @@ fun SettingsScreen(
                     color = palette.textPrimary,
                     fontWeight = FontWeight.SemiBold
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.jungur1.todobriefing.model.VisualTheme.entries.forEach { style ->
                         FilterChip(
                             selected = settings.visualTheme == style,
@@ -414,6 +414,34 @@ fun SettingsScreen(
                     }
                 }
 
+                SectionHeader("플래너와 조작", palette)
+                ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
+                    checked = settings.showMilestones, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })
+                ToggleRow(title = "위젯에 디데이 표시", subtitle = "홈 화면에 가장 가까운 기념일과 이름 표시",
+                    checked = settings.widgetMilestone, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(widgetMilestone = value) } })
+                ToggleRow(title = "기록과 통계", subtitle = "주간·월간 완료율과 카테고리별 현황",
+                    checked = settings.showReports, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showReports = value) } })
+                ToggleRow(title = "고급 반복", subtitle = "기간과 반복 주기를 지정해 날짜별 할 일 생성",
+                    checked = settings.showSeries, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showSeries = value) } })
+                ToggleRow(title = "일기 사진", subtitle = "기기에 저장된 사진 여러 장 연결",
+                    checked = settings.showPhotos, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showPhotos = value) } })
+                ToggleRow(title = "기존 스톱워치 표시", subtitle = "기존 누적 기록 유지, 실행 중이면 항상 정지 가능",
+                    checked = settings.showElapsed, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(showElapsed = value) } })
+                ToggleRow(title = "할 일 스와이프", subtitle = "끌어서 완료 또는 왼쪽 동작 실행",
+                    checked = settings.allowSwipe, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(allowSwipe = value) } })
+                ToggleRow(title = "왼쪽으로 밀어 내일로", subtitle = "끄면 기존 삭제 방식. 반복·완료·시간 지정 항목은 이월 제외",
+                    checked = settings.swipeTomorrow, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(swipeTomorrow = value) } })
+                ToggleRow(title = "길게 밀어 바로 실행", subtitle = "끄면 밀어서 버튼만 열기",
+                    checked = settings.swipeCommit, palette = palette,
+                    onCheckedChange = { value -> onUpdateSettings { it.copy(swipeCommit = value) } })
                 Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
                     title = "일정이 있을 때만 Now Bar 알림 표시",

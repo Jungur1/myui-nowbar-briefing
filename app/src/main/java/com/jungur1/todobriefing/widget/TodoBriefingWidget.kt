@@ -64,10 +64,16 @@ class TodoBriefingWidget : GlanceAppWidget() {
             )
             .take(4)
 
+        val today = java.time.LocalDate.parse(todayKey)
+        val badge = if (state.settings.widgetMilestone && state.settings.showMilestones)
+            com.jungur1.todobriefing.ui.milestones(context)
+                .filter { it.occurrence(today) >= today }.minByOrNull { it.occurrence(today) }
+                ?.let { it.badge(today)+" "+it.title.take(10) } else null
         provideContent {
             GlanceTheme {
                 WidgetBody(
                     context = context,
+                    badge = badge,
                     totalCount = todos.size,
                     completedCount = completed,
                     percent = percent,
@@ -82,6 +88,7 @@ class TodoBriefingWidget : GlanceAppWidget() {
 
 @Composable
 private fun WidgetBody(
+    badge:String?,
     context: Context,
     totalCount: Int,
     completedCount: Int,
@@ -121,7 +128,8 @@ private fun WidgetBody(
         ) {
             Column(modifier = GlanceModifier.defaultWeight()) {
                 Text(
-                    text = "투두브리핑",
+                    text = badge ?: "투두브리핑",
+                    maxLines = 1,
                     style = TextStyle(
                         color = textPrimary,
                         fontSize = 15.sp,

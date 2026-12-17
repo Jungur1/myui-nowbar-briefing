@@ -27,14 +27,14 @@ internal fun summaryTitle(t:BriefingTodo) = with(t.details) {
 }
 
 @Composable
-private fun Choices(labels:List<String>, selected:(String)->Boolean, choose:(String)->Unit) {
+internal fun Choices(labels:List<String>, selected:(String)->Boolean, choose:(String)->Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
         labels.forEach { s -> FilterChip(selected(s),{ choose(s) },{ Text(s) }) }
     }
 }
 
 @Composable
-internal fun TaskFields(t:BriefingTodo, change:(BriefingTodo)->Unit) {
+internal fun TaskFields(t:BriefingTodo, showElapsed:Boolean, change:(BriefingTodo)->Unit) {
     val d=t.details
     fun update(v:TaskDetails) = change(t.copy(details=v))
     OutlinedTextField(t.memo.orEmpty(),{ if(it.length<=2000) change(t.copy(memo=it)) },
@@ -46,6 +46,10 @@ internal fun TaskFields(t:BriefingTodo, change:(BriefingTodo)->Unit) {
         update(d.copy(status=if(it=="미시작") "" else it))
     }
     val day=today()
+    if(d.rule!=null) {
+        Text("${d.rule.cadence.label} · ${d.rule.start} ~ ${d.rule.end}")
+        TextButton({change(t.copy(isDailyRoutine=false, details=d.copy(rule=null)))}) { Text("반복 해제 후 날짜 편집") }
+    } else {
     Choices(listOf("오늘","내일","백로그"),{ false }) {
         change(t.copy(date=when(it) { "백로그"->"backlog"; "내일"->day.plusDays(1).toString(); else->day.toString() }))
     }
@@ -76,6 +80,8 @@ internal fun TaskFields(t:BriefingTodo, change:(BriefingTodo)->Unit) {
             Text(if(d.skip==next) "$next 건너뛰기 취소" else "$next 회차만 건너뛰기")
         }
     }
+    }
+    if(showElapsed || d.started>0) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(d.started) { while(d.started>0) { now=System.currentTimeMillis(); delay(1000) } }
     val seconds=d.duration(now)/1000
@@ -83,6 +89,7 @@ internal fun TaskFields(t:BriefingTodo, change:(BriefingTodo)->Unit) {
         now=System.currentTimeMillis()
         update(if(d.started==0L) d.copy(started=now) else d.copy(elapsed=d.duration(now),started=0))
     }) { Text("⏱ ${seconds/60}분 ${seconds%60}초 · "+if(d.started==0L) "시작 후 저장" else "정지 후 저장") }
+    }
     Text("하위 작업 · ≡ 끌어서 정렬")
     val latest by rememberUpdatedState(d)
     val save by rememberUpdatedState(change)
@@ -118,7 +125,7 @@ internal fun TaskFields(t:BriefingTodo, change:(BriefingTodo)->Unit) {
 }
 
 @Composable
-internal fun Planner(scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:(BriefingTodo)->Unit) {
+internal fun Planner(selected:String, showPhotos:Boolean,scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:(BriefingTodo)->Unit) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(horizontal=16.dp)) {
         TextButton({ open=!open }) { Text("백로그 · 예정 및 반복 ${scheduled.size}  /  일기") }
@@ -128,7 +135,7 @@ internal fun Planner(scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:
         }
         val context=LocalContext.current
         val prefs=remember { context.getSharedPreferences("journal",0) }
-        var date by remember { mutableStateOf(today()) }
+        var date by remember(selected) { mutableStateOf(LocalDate.parse(selected)) }
         Row {
             TextButton({ date=date.minusDays(1) }) { Text("이전") }
             TextButton({ date=today() }) { Text(date.toString()) }
@@ -144,23 +151,29 @@ internal fun Planner(scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:
                 onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             fun record(s:String) { note=s; prefs.edit().putString("$date",s).apply() }
-            var photo by remember { mutableStateOf(prefs.getString("photo$date",null)) }
-            val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                if(uri!=null) runCatching {
-                    context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    photo=uri.toString()
-                    prefs.edit().putString("photo$date",photo).apply()
-                }
-            }
             Choices(listOf("😄","🙂","😐","😢","😤"),{ false }) { record(note+it) }
             OutlinedTextField(note,{ record(it) },Modifier.fillMaxWidth(),label={ Text("일기 · 자동 저장") })
-            Row {
-                TextButton({ picker.launch(arrayOf("image/*")) }) { Text("사진 연결") }
-                if(photo!=null) TextButton({ runCatching {
-                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
-                        .setDataAndType(android.net.Uri.parse(photo),"image/*")
-                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                } }) { Text("사진 보기") }
+            if(showPhotos) {
+                val old=prefs.getString("photo$date",null)
+                var photos by remember { mutableStateOf(prefs.getStringSet("photos$date",setOfNotNull(old)).orEmpty().toList()) }
+                val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                    val ok=uris.distinct().filterNot{it.toString() in photos}.take(10-photos.size).filter { uri ->
+                        runCatching { context.contentResolver.takePersistableUriPermission(uri,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isSuccess
+                    }
+                    photos=photos+ok.map { it.toString() }
+                    prefs.edit().putStringSet("photos$date",photos.toSet()).apply()
+                }
+                TextButton({picker.launch(arrayOf("image/*"))},enabled=photos.size<10){ Text("기기 사진 연결 ${photos.size}/10") }
+                photos.forEachIndexed { i,uri ->
+                    Row {
+                        TextButton({runCatching {
+                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
+                                .setDataAndType(android.net.Uri.parse(uri),"image/*")
+                                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                        }.onFailure{android.widget.Toast.makeText(context,"사진을 다시 연결하세요",0).show()} }){Text("사진 ${i+1} 보기")}
+                        TextButton({photos=photos-uri;prefs.edit().putStringSet("photos$date",photos.toSet()).apply()}){Text("연결 해제")}
+                    }
+                }
             }
             if(date==today()) TextButton({
                 val done=tasks.filter { it.isDone }.joinToString { it.title }

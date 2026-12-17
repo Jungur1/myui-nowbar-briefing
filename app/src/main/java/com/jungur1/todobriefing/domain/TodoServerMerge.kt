@@ -33,7 +33,8 @@ object TodoServerMerge {
         todo.due?.trim().orEmpty(),
         todo.isDailyRoutine.toString(), todo.date.orEmpty(), todo.listName.orEmpty(), todo.listColor?.toString().orEmpty(), todo.memo.orEmpty()
     ).joinToString("\u0001") + if (todo.details == com.jungur1.todobriefing.model.TaskDetails()) "" else
-        "\u0001" + todo.details.run { copy(weekdays=weekdays.toSortedSet(), completedDates=completedDates.toSortedSet(), skippedDates=skippedDates.toSortedSet()).toString() }
+        "\u0001" + todo.details.run { copy(weekdays=weekdays.toSortedSet(), completedDates=completedDates.toSortedSet(), skippedDates=skippedDates.toSortedSet(), rule=rule?.copy(days=rule.days.toSortedSet())).toString()
+            .let { if (rule == null) it.removeSuffix(", rule=null)") + ")" else it } }
 
 
     // Only upgrade when added fields are empty. A populated new field may be a local edit.

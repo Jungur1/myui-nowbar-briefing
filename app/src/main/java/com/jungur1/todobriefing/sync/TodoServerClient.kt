@@ -3,6 +3,8 @@ package com.jungur1.todobriefing.sync
 import com.jungur1.todobriefing.BuildConfig
 import com.jungur1.todobriefing.domain.TodoServerMerge
 import com.jungur1.todobriefing.model.BriefingTodo
+import com.jungur1.todobriefing.domain.ruleJson
+import com.jungur1.todobriefing.domain.readRule
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -64,7 +66,7 @@ object TodoServerClient {
                         with(todo.details) {
                             put("weekdays", JSONArray(weekdays.toList()))
                             put("monthDay", monthDay)
-                            put("skip",skip)
+                            put("rule", rule?.ruleJson() ?: JSONObject.NULL); put("skip",skip)
                             put("completedDates", JSONArray(completedDates.toList()))
                             put("skippedDates", JSONArray(skippedDates.toList()))
                             put("status",status)
@@ -122,7 +124,7 @@ object TodoServerClient {
                             fun dates(key:String) = optJSONArray(key)?.let { a -> List(a.length()){ a.getString(it) }.toSet() }.orEmpty()
                             com.jungur1.todobriefing.model.TaskDetails(
                                 weekdays=optJSONArray("weekdays")?.let { a -> List(a.length()){ a.getInt(it) }.toSet() }.orEmpty(),
-                                monthDay=optInt("monthDay"), skip=optString("skip"), status=optString("status"),
+                                rule=readRule(), monthDay=optInt("monthDay"), skip=optString("skip"), status=optString("status"),
                                 emoji=optString("emoji"), elapsed=optLong("elapsed"), started=optLong("started"),
                                 completedDates=dates("completedDates"), skippedDates=dates("skippedDates"),
                                 steps=optJSONArray("steps")?.let { a -> List(a.length()){ i ->

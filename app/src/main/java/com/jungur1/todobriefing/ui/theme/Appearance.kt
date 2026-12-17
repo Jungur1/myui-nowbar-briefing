@@ -6,7 +6,7 @@ import androidx.compose.ui.unit.dp
 import com.jungur1.todobriefing.model.TimeOfDaySlot
 import com.jungur1.todobriefing.model.VisualTheme
 
-enum class Backdrop { HILLS, ORBS }
+enum class Backdrop { HILLS, ORBS, DOTS, PLAIN }
 enum class ProgressShape { RING, LINE }
 
 data class Appearance(
@@ -38,6 +38,49 @@ private fun landscape(slot: TimeOfDaySlot) = when (slot) {
 // Resolve all visual choices here. Screens never switch on persisted theme IDs.
 internal fun TimeGlassPalette.styled(theme: VisualTheme): TimeGlassPalette = when (theme) {
     VisualTheme.CLASSIC -> this
+    VisualTheme.GLASS -> copy(
+        appearance = classic.copy(progress = ProgressShape.RING, cardRadius = 28.dp, gap = 10.dp),
+        bgTop = if (isDark) Color(0xFF152546) else Color(0xFFCDEAFF),
+        bgBottom = if (isDark) Color(0xFF33244F) else Color(0xFFECE2FF),
+        orbPrimary = Color(0x886F9BFF), orbSecondary = Color(0x779970F2),
+        glassFill = if (isDark) Color(0xAA18244C) else Color(0xBFFFFFFF),
+        glassBorderStart = Color(0xCCFFFFFF)
+    )
+    VisualTheme.CLEAN, VisualTheme.PASTEL, VisualTheme.OLED -> {
+        val oled = theme == VisualTheme.OLED
+        val paper = theme == VisualTheme.PASTEL
+        val dark = oled || isDark
+        val bg = when {
+            oled -> Color.Black
+            paper -> if (dark) Color(0xFF291E27) else Color(0xFFFFF7E8)
+            dark -> Color(0xFF101116)
+            else -> Color(0xFFF2F3F6)
+        }
+        val surface = when {
+            oled -> Color(0xFF080808)
+            paper -> if (dark) Color(0xFF402F3A) else Color(0xFFFFFDFA)
+            dark -> Color(0xFF22242B)
+            else -> Color.White
+        }
+        val highlight = when {
+            oled -> Color.White
+            paper -> if (dark) Color(0xFFFFB9CB) else Color(0xFFA73956)
+            dark -> Color(0xFFA4CBFF)
+            else -> Color(0xFF125AB7)
+        }
+        val ink = if (dark) Color.White else if (paper) Color(0xFF49313A) else Color(0xFF181921)
+        val radius = when { oled -> 6.dp; paper -> 15.dp; else -> 26.dp }
+        copy(isDark = dark, bgTop = bg, bgMid = bg, bgBottom = bg,
+            appearance = classic.copy(backdrop = if (paper) Backdrop.DOTS else Backdrop.PLAIN,
+                gap = 8.dp, cardRadius = radius, taskRadius = radius, taskOpacity = 1f),
+            textPrimary = ink, textSecondary = if (dark) Color(0xFFCAC9CF) else Color(0xFF565460),
+            glassFill = surface, solidFallbackFill = surface, accent = highlight,
+            glassBorderStart = ink.copy(alpha = .12f), glassBorderEnd = ink.copy(alpha = .10f),
+            accentSoft = highlight.copy(alpha = .12f),
+            success = if (dark) Color(0xFF70DEC0) else Color(0xFF08735B),
+            danger = if (dark) Color(0xFFFFA3AC) else Color(0xFFB72844),
+            warning = if (dark) Color(0xFFFFCD83) else Color(0xFF8D5409))
+    }
     VisualTheme.HORIZON -> {
         val scene = landscape(slot)
         val highlight = Color(if (isDark) scene.dark else scene.light)

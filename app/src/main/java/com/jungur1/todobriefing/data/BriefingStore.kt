@@ -24,6 +24,9 @@ import com.jungur1.todobriefing.model.BriefingSyncSourceMode
 import com.jungur1.todobriefing.model.TaskDetails
 import com.jungur1.todobriefing.model.Step
 import com.jungur1.todobriefing.model.BriefingTodo
+import com.jungur1.todobriefing.domain.ruleJson
+import com.jungur1.todobriefing.domain.canReschedule
+import com.jungur1.todobriefing.domain.readRule
 import com.jungur1.todobriefing.model.CalendarEvent
 import com.jungur1.todobriefing.model.ChipFormat
 import com.jungur1.todobriefing.model.DailyCompletionRecord
@@ -120,6 +123,15 @@ class BriefingStore(private val context: Context) {
         val MORNING_ALARM_HOUR = intPreferencesKey("morning_alarm_hour")
         val MORNING_ALARM_MINUTE = intPreferencesKey("morning_alarm_minute")
         val MORNING_ALARM_PLAY_SOUND = booleanPreferencesKey("morning_alarm_play_sound")
+        val SHOWMILESTONES = booleanPreferencesKey("planner_showMilestones")
+        val WIDGETMILESTONE = booleanPreferencesKey("planner_widgetMilestone")
+        val SHOWREPORTS = booleanPreferencesKey("planner_showReports")
+        val SHOWSERIES = booleanPreferencesKey("planner_showSeries")
+        val SHOWPHOTOS = booleanPreferencesKey("planner_showPhotos")
+        val SHOWELAPSED = booleanPreferencesKey("planner_showElapsed")
+        val ALLOWSWIPE = booleanPreferencesKey("planner_allowSwipe")
+        val SWIPETOMORROW = booleanPreferencesKey("planner_swipeTomorrow")
+        val SWIPECOMMIT = booleanPreferencesKey("planner_swipeCommit")
         val VISUAL_THEME = stringPreferencesKey("visual_theme")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
@@ -174,7 +186,7 @@ class BriefingStore(private val context: Context) {
                     val currentTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
                     if (activeDate.isNotBlank() && currentTodos.isNotEmpty()) {
                         val existingHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
-                        val updatedHistory = BriefingEngine.upsertCompletionRecord(
+                        val updatedHistory = BriefingEngine.upsertCompletionRecord(maxDays = 93,
                             history = existingHistory,
                             date = activeDate,
                             totalCount = BriefingEngine.todosForDay(currentTodos, activeDate).size,
@@ -246,6 +258,32 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.TODOS_JSON] = encodeTodos(list.recolor(name, color))
             syncTodayHistoryInPrefs(prefs, today, list)
         }
+    }
+
+    suspend fun addRows(rows: List<BriefingTodo>) {
+        if (rows.isEmpty()) return
+        val today = BriefingEngine.formatTodayDateKey()
+        context.briefingDataStore.edit { prefs ->
+            val list = (decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()) + rows).distinctBy { it.id }
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            syncTodayHistoryInPrefs(prefs, today, list)
+        }
+    }
+
+    suspend fun shift(ids:Set<String>, target:String, expected:Map<String,String?>? = null):Map<String,String?> {
+        val previous = mutableMapOf<String,String?>()
+        context.briefingDataStore.edit { prefs ->
+            val list = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty()).map { item ->
+                if (item.id !in ids || !item.canReschedule() || (expected != null && item.date != target)) item
+                else {
+                    previous[item.id] = item.date
+                    item.copy(date = if (expected == null) target else expected[item.id])
+                }
+            }
+            prefs[Keys.TODOS_JSON] = encodeTodos(list)
+            syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(), list)
+        }
+        return previous
     }
 
     suspend fun addTodosBulk(titles: List<String>, day: String? = null, name: String? = null, color: Int? = null) {
@@ -439,7 +477,7 @@ class BriefingStore(private val context: Context) {
         todos: List<BriefingTodo>
     ) {
         val existingHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
-        val updatedHistory = BriefingEngine.upsertCompletionRecord(
+        val updatedHistory = BriefingEngine.upsertCompletionRecord(maxDays = 93,
             history = existingHistory,
             date = today,
             totalCount = todoIndex(todos).day(today, today).size,
@@ -488,6 +526,15 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.COMPACT_TODO_LAYOUT] = next.compactTodoLayout
             prefs[Keys.HOME_SECTION_ORDER] = HomeSection.normalizeOrder(next.homeSectionOrder).joinToString(",") { it.name }
             prefs[Keys.WEATHER_REGION] = next.weatherRegion.name
+            prefs[Keys.SHOWMILESTONES] = next.showMilestones
+            prefs[Keys.WIDGETMILESTONE] = next.widgetMilestone
+            prefs[Keys.SHOWREPORTS] = next.showReports
+            prefs[Keys.SHOWSERIES] = next.showSeries
+            prefs[Keys.SHOWPHOTOS] = next.showPhotos
+            prefs[Keys.SHOWELAPSED] = next.showElapsed
+            prefs[Keys.ALLOWSWIPE] = next.allowSwipe
+            prefs[Keys.SWIPETOMORROW] = next.swipeTomorrow
+            prefs[Keys.SWIPECOMMIT] = next.swipeCommit
             prefs[Keys.VISUAL_THEME] = next.visualTheme.key
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.MORNING_ALARM_ENABLED] = next.morningAlarmEnabled
@@ -707,6 +754,15 @@ class BriefingStore(private val context: Context) {
             morningAlarmHour = (prefs[Keys.MORNING_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             morningAlarmMinute = (prefs[Keys.MORNING_ALARM_MINUTE] ?: 30).coerceIn(0, 59),
             morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true,
+            showMilestones = prefs[Keys.SHOWMILESTONES] ?: true,
+            widgetMilestone = prefs[Keys.WIDGETMILESTONE] ?: false,
+            showReports = prefs[Keys.SHOWREPORTS] ?: true,
+            showSeries = prefs[Keys.SHOWSERIES] ?: true,
+            showPhotos = prefs[Keys.SHOWPHOTOS] ?: true,
+            showElapsed = prefs[Keys.SHOWELAPSED] ?: false,
+            allowSwipe = prefs[Keys.ALLOWSWIPE] ?: true,
+            swipeTomorrow = prefs[Keys.SWIPETOMORROW] ?: false,
+            swipeCommit = prefs[Keys.SWIPECOMMIT] ?: true,
             visualTheme = com.jungur1.todobriefing.model.VisualTheme.restore(prefs[Keys.VISUAL_THEME]),
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
             todoServerEnabled = prefs[Keys.TODO_SERVER_ENABLED] ?: false,
@@ -794,7 +850,7 @@ class BriefingStore(private val context: Context) {
 
     private fun encodeCompletionHistory(records: List<DailyCompletionRecord>): String {
         val array = JSONArray()
-        for (record in records.takeLast(BriefingEngine.MAX_HISTORY_DAYS)) {
+        for (record in records.takeLast(93)) {
             array.put(
                 JSONObject().apply {
                     put("date", record.date)
@@ -823,7 +879,7 @@ class BriefingStore(private val context: Context) {
                         )
                     )
                 }
-            }.sortedBy { it.date }.takeLast(BriefingEngine.MAX_HISTORY_DAYS)
+            }.sortedBy { it.date }.takeLast(93)
         }.getOrDefault(emptyList())
     }
 
@@ -969,7 +1025,7 @@ internal fun encodeTodos(todos: List<BriefingTodo>): String {
             with(todo.details) {
                 put("week", JSONArray(weekdays.toList()))
                 put("month", monthDay)
-                put("skip",skip)
+                put("rule", rule?.ruleJson() ?: JSONObject.NULL); put("skip",skip)
                 if (completedDates.isNotEmpty()) put("completedDates", JSONArray(completedDates.toList()))
                 if (skippedDates.isNotEmpty()) put("skippedDates", JSONArray(skippedDates.toList()))
                 put("status",status)
@@ -1031,7 +1087,7 @@ internal fun parseTodos(json: String): List<BriefingTodo> {
                             completedDates = decodeStringSet(obj.optString("completedDates")),
                             skippedDates = decodeStringSet(obj.optString("skippedDates")),
                             weekdays=obj.optJSONArray("week")?.let { a -> List(a.length()){ a.optInt(it) }.toSet() }.orEmpty(),
-                            monthDay=obj.optInt("month"), skip=obj.optString("skip"), status=obj.optString("status"),
+                            rule=obj.readRule(), monthDay=obj.optInt("month"), skip=obj.optString("skip"), status=obj.optString("status"),
                             emoji=obj.optString("emoji"), elapsed=obj.optLong("elapsed"), started=obj.optLong("started"),
                             steps=obj.optJSONArray("steps")?.let { a -> List(a.length()){ i ->
                                 val step=a.getJSONObject(i)

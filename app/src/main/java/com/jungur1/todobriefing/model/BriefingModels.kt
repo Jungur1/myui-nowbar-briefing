@@ -9,11 +9,13 @@ data class TaskDetails(
     val steps:List<Step> = emptyList(), val status:String = "",
     val elapsed:Long = 0, val started:Long = 0, val emoji:String = "",
     val completedDates: Set<String> = emptySet(),
-    val skippedDates: Set<String> = emptySet()
+    val skippedDates: Set<String> = emptySet(),
+    val rule: com.jungur1.todobriefing.domain.Series? = null
 ) {
     fun duration(now:Long) = elapsed + if(started > 0) (now-started).coerceAtLeast(0) else 0L
     fun matches(day:String):Boolean {
         if (day == skip || day in skippedDates) return false
+        rule?.let { return it.matches(java.time.LocalDate.parse(day)) }
         if (weekdays.isEmpty() && monthDay == 0) return true
         val d = java.time.LocalDate.parse(day)
         return (weekdays.isEmpty() || d.dayOfWeek.value in weekdays) &&
@@ -271,6 +273,15 @@ data class BriefingSettings(
     val morningAlarmMinute: Int = 30,
     val morningAlarmPlaySound: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val showMilestones: Boolean = true,
+    val widgetMilestone: Boolean = false,
+    val showReports: Boolean = true,
+    val showSeries: Boolean = true,
+    val showPhotos: Boolean = true,
+    val showElapsed: Boolean = false,
+    val allowSwipe: Boolean = true,
+    val swipeTomorrow: Boolean = false,
+    val swipeCommit: Boolean = true,
     val visualTheme: VisualTheme = VisualTheme.HORIZON,
     /** 전용 투두 서버(뮤이·요이가 MCP로 같이 쓰는 할 일 저장소) 동기화 */
     val todoServerEnabled: Boolean = false,

@@ -7,7 +7,7 @@ const other = "other-client-0123456789";
 const auth = {authorization: "Bearer " + token};
 async function instance() {
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: ["src/index.js", "src/backup.js"].map(path => ({type: "ESModule", path})),
+    modules: ["src/index.js", "src/backup.js", "src/schedule.js"].map(path => ({type: "ESModule", path})),
     compatibilityDate: "2026-12-01",
     d1Databases: ["DB"], kvNamespaces: ["TODO_BACKUPS"],
     bindings: {APP_TOKEN: token, TOKENS: JSON.stringify({[other]: "other"})},

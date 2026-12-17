@@ -345,6 +345,25 @@ class MainActivity : ComponentActivity() {
                                         if (deleted != null) showDeleteUndoSnackbar(deleted)
                                     }
                                 },
+                                onCreateRows = { rows -> lifecycleScope.launch { store.addRows(rows); scheduleTodoSync(true) } },
+                                onShift = { ids, date ->
+                                    lifecycleScope.launch {
+                                        val previous = store.shift(ids, date)
+                                        if (previous.isNotEmpty()) {
+                                            scheduleTodoSync(true)
+                                            val label = if (date == "backlog") "보관함" else date
+                                            val result = withTimeoutOrNull(6000L) {
+                                                snackbarHostState.showSnackbar(
+                                                    message = "${previous.size}건 이동 · $label",
+                                                    actionLabel = "되돌리기", duration = SnackbarDuration.Indefinite)
+                                            }
+                                            if (result == SnackbarResult.ActionPerformed) {
+                                                store.shift(previous.keys, date, previous)
+                                                scheduleTodoSync(true)
+                                            }
+                                        }
+                                    }
+                                },
                                 onEditTodo = { draft ->
                                     lifecycleScope.launch {
                                         store.editTodo(draft)

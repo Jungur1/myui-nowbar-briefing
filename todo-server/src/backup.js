@@ -1,3 +1,4 @@
+import { validRule } from "./schedule.js";
 const MAX_BYTES = 16 * 1024 * 1024;
 const encoder = new TextEncoder();
 const size = text => encoder.encode(text).byteLength;
@@ -26,6 +27,7 @@ function fields(obj, schema, partial = false) {
 }
 
 const details = {
+  rule: validRule,
   weekdays: array(n => integer(n) && n >= 1 && n <= 7),
   monthDay: n => integer(n) && n <= 31,
   steps: array(s => fields(s, {label: text, checked: b => typeof b === "boolean"}, true) && text(s.label)),

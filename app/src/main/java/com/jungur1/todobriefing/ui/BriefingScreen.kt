@@ -112,6 +112,8 @@ import androidx.compose.ui.unit.sp
 import com.jungur1.todobriefing.LiveDiagnostics
 import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.domain.KoreanLineBreak
+import com.jungur1.todobriefing.domain.canReschedule
+import com.jungur1.todobriefing.domain.forDate
 import com.jungur1.todobriefing.domain.todoIndex
 import com.jungur1.todobriefing.domain.categoryName
 import com.jungur1.todobriefing.domain.reconcileOrder
@@ -168,6 +170,8 @@ fun BriefingScreen(
     onToggleTodo: (String) -> Unit,
     onTogglePriority: (String) -> Unit,
     onDeleteTodo: (String) -> Unit,
+    onCreateRows: (List<BriefingTodo>)->Unit,
+    onShift: (Set<String>,String)->Unit,
     onEditTodo: (BriefingTodo) -> Unit,
     onAddTodo: (String, Boolean, String?, Boolean, String, String?, Int?) -> Unit,
     onAddBulkTodos: (String, String, String?, Int?) -> Unit,
@@ -488,6 +492,13 @@ fun BriefingScreen(
             }
         }
 
+        if(settings.showMilestones) item(key="milestone") {
+            val date = LocalDate.parse(todayDateKey)
+            milestones(LocalContext.current).filter { it.occurrence(date) >= date }
+                .minByOrNull { it.occurrence(date) }?.let {
+                    Text(it.badge(date)+"   "+it.title, color=palette.accent, fontWeight=FontWeight.Bold)
+                }
+        }
         // 진행률과 지금 할 일
         item(key = "hero_progress") {
             GlassCard(
@@ -708,8 +719,19 @@ fun BriefingScreen(
                     }
                 }
                 HomeSection.TODOS -> {
-                    if (todoExpanded) item { Planner(scheduled,todos) { editingTodo=it } }
+                    if (todoExpanded) item(key="planner") {
+                        GlassCard(palette,reduceTransparency) {
+                            PlannerTools(settings,selected,LocalDate.parse(todayDateKey),todos,allTodos,completionHistory,onCreateRows){editingTodo=it}
+                            Planner(selected,settings.showPhotos,scheduled,todos) { editingTodo=it }
+                        }
+                    }
                     todoSectionItems(
+                        settings=settings, today=todayDateKey,
+                        shift={ids,date->onShift(ids,date);marked=emptySet()},
+                        duplicate={ids->
+                            onCreateRows(dayItems.filter { it.id in ids }.map { it.forDate(selected,java.util.UUID.randomUUID().toString(),System.currentTimeMillis()) })
+                            marked=emptySet()
+                        },
                         openTodo = openTodo,
                         selected = selected,
                         marked = marked, mark = { marked = if (it in marked) marked - it else marked + it },
@@ -832,7 +854,7 @@ fun BriefingScreen(
 
     editingTodo?.let { target ->
         EditTodoBottomSheet(
-            todo = target, order = categories, all = allTodos,
+            showElapsed=settings.showElapsed, todo = target, order = categories, all = allTodos,
             onDismiss = { editingTodo = null },
             onSave = { draft ->
                 onEditTodo(draft)
@@ -1104,6 +1126,7 @@ private fun WeeklyCompletionCard(
 }
 
 private fun LazyListScope.todoSectionItems(
+    settings:BriefingSettings, today:String, shift:(Set<String>,String)->Unit, duplicate:(Set<String>)->Unit,
     selected: String, marked: Set<String>, mark: (String) -> Unit,
     order: List<String>, allTodos: List<BriefingTodo>, move: (String?, Int?) -> Unit,
     openTodo: androidx.compose.runtime.MutableState<String?>,
@@ -1155,6 +1178,12 @@ private fun LazyListScope.todoSectionItems(
         GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
             val choice = remember { ListChoice() }
             ListPicker(order, allTodos, choice)
+            val movable = todos.filter { it.id in marked && it.canReschedule() }.map { it.id }.toSet()
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextButton({duplicate(marked)}) {Text("복사")}
+                TextButton({shift(movable,LocalDate.parse(today).plusDays(1).toString())},enabled=movable.isNotEmpty()){Text("내일로 ${movable.size}건")}
+                TextButton({shift(movable,"backlog")},enabled=movable.isNotEmpty()){Text("보관 ${movable.size}건")}
+            }
             TextButton(onClick = { move(choice.name, choice.color) }) { Text("선택 ${marked.size}건 목록 이동") }
         }
     }
@@ -1213,7 +1242,9 @@ private fun LazyListScope.todoSectionItems(
                         .padding(horizontal = 14.dp, vertical = 7.dp))
             }
         items(group, key = { it.id }) { todo ->
-            TodoSwipeRow(todo, palette, openTodo, onToggleTodo, onDeleteTodo) {
+            val tomorrow=LocalDate.parse(today).plusDays(1).toString()
+            val canMove=todo.canReschedule() && selected==today
+            TodoSwipeRow(todo, palette, openTodo, onToggleTodo, onDeleteTodo, settings,canMove,{shift(setOf(todo.id),tomorrow)}) {
                 GlassCard(
                     palette = palette,
                     reduceTransparency = reduceTransparency,
@@ -1333,6 +1364,9 @@ private fun LazyListScope.todoSectionItems(
                                 Icon(Icons.Rounded.MoreVert, contentDescription = "할 일 메뉴", tint = palette.textSecondary)
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                if (canMove) DropdownMenuItem(
+                                    text={Text("내일로")}, onClick={menuOpen=false;shift(setOf(todo.id),tomorrow)})
+                                DropdownMenuItem(text={Text("삭제")}, onClick={menuOpen=false;onDeleteTodo(todo.id)})
                                 DropdownMenuItem(
                                     text = { Text("날짜·목록·제목 편집") },
                                     onClick = {
@@ -1821,7 +1855,7 @@ private fun AddTodoBottomSheet(order: List<String>, all: List<BriefingTodo>, day
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditTodoBottomSheet(order: List<String>, all: List<BriefingTodo>,
+private fun EditTodoBottomSheet(showElapsed:Boolean, order: List<String>, all: List<BriefingTodo>,
     todo: BriefingTodo,
     onDismiss: () -> Unit,
     onSave: (BriefingTodo) -> Unit
@@ -1870,7 +1904,7 @@ private fun EditTodoBottomSheet(order: List<String>, all: List<BriefingTodo>,
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(16.dp))
-            TaskFields(draft) { draft=it }
+            TaskFields(draft,showElapsed) { draft=it }
             Button(
                 onClick = { onSave(draft.copy(title=title,due=due, listName=choice.name, listColor=choice.color)) },
                 enabled = title.isNotBlank() && validPlan(draft),
@@ -1893,6 +1927,7 @@ private fun TodoSwipeRow(
     openTodo: androidx.compose.runtime.MutableState<String?>,
     toggle: (String) -> Unit,
     delete: (String) -> Unit,
+    settings: BriefingSettings, canMove:Boolean, moveTomorrow:()->Unit,
     content: @Composable () -> Unit
 ) {
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -1932,17 +1967,17 @@ private fun TodoSwipeRow(
         if (committing != 0f && animated == target) {
             val deleting = committing < 0
             committing = 0f
-            if (deleting) delete(todo.id) else toggle(todo.id)
+            if (!deleting) toggle(todo.id) else if (!settings.swipeTomorrow) delete(todo.id) else if(canMove) moveTomorrow()
         }
     }
     Box(Modifier.fillMaxWidth().onSizeChanged { width = it.width }.clipToBounds()
         .draggable(
             orientation = Orientation.Horizontal,
-            enabled = committing == 0f && width > 0,
+            enabled = settings.allowSwipe && committing == 0f && width > 0,
             state = rememberDraggableState { delta ->
                 val previous = drag ?: animated
-                val next = (previous + delta).coerceIn(-width.toFloat(), width.toFloat())
-                if (abs(next) >= threshold && buzzed.add(next.sign)) {
+                val next = (previous + delta).coerceIn(if(settings.swipeTomorrow && !canMove) 0f else -width.toFloat(), width.toFloat())
+                if (settings.swipeCommit && abs(next) >= threshold && buzzed.add(next.sign)) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
                 drag = next
@@ -1957,7 +1992,7 @@ private fun TodoSwipeRow(
                 drag = null
                 // 속도는 버튼 열기와 닫기에만 반영한다.
                 val projected = end + velocity * .075f
-                if (abs(end) >= threshold) {
+                if (settings.swipeCommit && abs(end) >= threshold) {
                     commit(end.sign)
                 } else if (projected * end > 0 && abs(projected) >= reveal * .4f) {
                     side = end.sign
@@ -1970,14 +2005,15 @@ private fun TodoSwipeRow(
             val deleting = x < 0
             val progress = (distance / reveal).coerceAtMost(1f)
             val icon = when {
+                deleting && settings.swipeTomorrow -> Icons.Rounded.Schedule
                 deleting -> Icons.Rounded.DeleteOutline
                 todo.isDone -> Icons.Rounded.RadioButtonUnchecked
                 else -> Icons.Rounded.Check
             }
-            val actionColor = if (deleting) palette.danger else palette.success
+            val actionColor = if(deleting && settings.swipeTomorrow) palette.accent else if (deleting) palette.danger else palette.success
             val actionInk = choiceTextColor(actionColor)
-            val action = if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
-            val armed = drag != null && distance >= threshold
+            val action = if(deleting && settings.swipeTomorrow) "내일로" else if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
+            val armed = settings.swipeCommit && drag != null && distance >= threshold
             val label = if (armed) "놓으면 $action" else action
             val emphasis by animateFloatAsState(if (armed) 1.18f else 1f, tween(100), label = "action")
             Box(Modifier.matchParentSize(), contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -2042,7 +2078,7 @@ private fun ListPicker(order: List<String>, all: List<BriefingTodo>, choice: Lis
 }
 
 @Composable
-private fun DayButton(day: String, change: (String) -> Unit) {
+internal fun DayButton(day: String, change: (String) -> Unit) {
     val context = LocalContext.current
     TextButton(onClick = {
         val d = LocalDate.parse(day)

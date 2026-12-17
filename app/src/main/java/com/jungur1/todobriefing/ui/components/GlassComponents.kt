@@ -56,7 +56,14 @@ fun LiquidGlassBackground(
     ) {
         if (!reduceTransparency && palette.appearance.backdrop == Backdrop.HILLS) {
             LandscapeBackground(palette)
-        } else if (!reduceTransparency) {
+        } else if (!reduceTransparency && palette.appearance.backdrop == Backdrop.DOTS) {
+            Canvas(Modifier.fillMaxSize()) {
+                val grid = 16.dp.toPx()
+                for (x in 0..(size.width/grid).toInt()) for (y in 0..(size.height/grid).toInt()) {
+                    drawCircle(palette.accent.copy(alpha = .16f), .85.dp.toPx(), Offset(x*grid,y*grid))
+                }
+            }
+        } else if (!reduceTransparency && palette.appearance.backdrop == Backdrop.ORBS) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(

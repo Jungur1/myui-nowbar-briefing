@@ -1,3 +1,4 @@
+import { validRule, occurs } from "./schedule.js";
 // 투두브리핑 전용 투두 서버 (Cloudflare Worker + D1)
 // - /mcp      : MCP(Streamable HTTP, JSON 응답 전용) — 뮤이·요이 등 AI가 할 일을 읽고 쓴다
 // - /api/...  : 앱·스크립트용 REST
@@ -5,7 +6,7 @@
 
 import { backupRequest, scheduledBackup } from "./backup.js";
 
-const SERVER_INFO = { name: "todo-briefing", version: "1.0.0" };
+const SERVER_INFO = { name: "todo-briefing", version: "1.1.0" };
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_TITLE = 200;
 const MAX_MEMO = 2000;
@@ -114,6 +115,9 @@ function cleanId(v) {
 }
 
 const detailsSchema = { type:"object", additionalProperties:false, properties:{
+  rule:{type:["object","null"], additionalProperties:false, required:["kind","start","end","interval","days"],
+    properties:{kind:{enum:["INTERVAL","WEEKLY","BIWEEKLY","MONTHLY","YEARLY"]},
+      start:{type:"string"},end:{type:"string"},interval:{type:"integer"},days:{type:"array",items:{type:"integer"}}}},
   weekdays:{type:"array",items:{type:"integer",minimum:1,maximum:7}},
   monthDay:{type:"integer",minimum:0,maximum:31},
   steps:{type:"array",items:{type:"object",required:["label"],properties:{label:{type:"string"},checked:{type:"boolean"}}}},
@@ -128,6 +132,7 @@ function detailsJson(d) {
   for (const [k,v] of Object.entries(d)) {
     if (!Object.hasOwn(detailsSchema.properties,k)) invalid();
     switch(k) {
+      case "rule": if (!validRule(v)) invalid(); break;
       case "weekdays": if (!Array.isArray(v)||!v.every(n=>Number.isInteger(n)&&n>=1&&n<=7)) invalid(); break;
       case "steps": if (!Array.isArray(v)||!v.every(s=>typeof s?.label==="string" && (s.checked===undefined||typeof s.checked==="boolean"))) invalid(); break;
       case "completedDates": case "skippedDates": if (!Array.isArray(v)||!v.every(isValidDate)) invalid(); break;
@@ -248,7 +253,7 @@ export class TodoRepo {
         where.push("date <> ''");
         viewDate = day;
         // 그날 할 일 + 매일 반복
-        where.push("(date = ? OR (routine = 1 AND date <= ?))");
+        where.push(`((routine=0 AND date=?) OR (routine=1 AND date<=? AND ${occurs("todos.details","(SELECT day FROM target_day)")}))`);
         binds.push(day, day);
         break;
       case "open":
@@ -280,8 +285,10 @@ export class TodoRepo {
       binds.push(q, q);
     }
     const cap = Math.min(Math.max(Number(limit) || 200, 1), 500);
+    const dayCte = scope === "day" ? "WITH target_day(day) AS (SELECT ?) " : "";
+    if (dayCte) binds.unshift(day);
     const { results } = await this.db
-      .prepare(`SELECT * FROM todos WHERE ${where.join(" AND ")} ORDER BY date ASC, created_at ASC LIMIT ${cap}`)
+      .prepare(`${dayCte}SELECT * FROM todos WHERE ${where.join(" AND ")} ORDER BY date ASC, created_at ASC LIMIT ${cap}`)
       .bind(...binds)
       .all();
     let todos = results.map((r) => rowToTodo(r, viewDate));
@@ -391,14 +398,10 @@ export class TodoRepo {
       WITH RECURSIVE dates(d) AS (SELECT ? UNION ALL SELECT date(d,'+1 day') FROM dates
         WHERE date(d,'+1 day') < date(?,'+1 month'))
       SELECT d, coalesce(t.list, CASE WHEN t.routine THEN '매일' WHEN t.priority THEN '중요' ELSE '할 일' END) AS category,
-        count(*) AS total, max(c.color) AS color, sum(CASE WHEN t.routine THEN t.completed_on IS d ELSE t.done END) AS completed
+        count(*) AS total, max(c.color) AS color, sum(CASE WHEN t.routine THEN (t.completed_on IS d OR EXISTS(SELECT 1 FROM json_each(t.details,'$.completedDates') WHERE value=d)) ELSE t.done END) AS completed
       FROM dates JOIN todos t ON t.deleted=0 AND t.date<>'' AND
         ((t.routine=0 AND t.date=d) OR (t.routine=1 AND t.date<=d
-          AND (coalesce(json_array_length(t.details,'$.weekdays'),0)=0 OR
-            EXISTS(SELECT 1 FROM json_each(t.details,'$.weekdays') WHERE value=((cast(strftime('%w',d) AS integer)+6)%7)+1))
-          AND coalesce(json_extract(t.details,'$.monthDay'),0) IN (0,cast(strftime('%d',d) AS integer))
-          AND coalesce(json_extract(t.details,'$.skip'),'')<>d
-          AND NOT EXISTS(SELECT 1 FROM json_each(t.details,'$.skippedDates') WHERE value=d)))
+          AND ${occurs("t.details","d")} ))
       LEFT JOIN list_colors c ON c.name=t.list GROUP BY d, category ORDER BY d, category`).bind(month+"-01", month+"-01").all();
     const days = {};
     for (const r of results) {
