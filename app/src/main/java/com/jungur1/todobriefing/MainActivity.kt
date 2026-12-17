@@ -70,8 +70,6 @@ import com.jungur1.todobriefing.ui.components.LiquidGlassBackground
 import com.jungur1.todobriefing.ui.theme.TimePalettes
 import com.jungur1.todobriefing.ui.theme.styled
 import com.jungur1.todobriefing.updater.GitHubReleaseUpdater
-import com.jungur1.todobriefing.updater.InstallLaunchOutcome
-import com.jungur1.todobriefing.updater.ReleaseInfo
 import com.jungur1.todobriefing.updater.UpdateCheckOutcome
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -79,7 +77,6 @@ import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -108,7 +105,6 @@ class MainActivity : ComponentActivity() {
     private var updaterUiState by mutableStateOf(UpdaterUiState())
     private var briefingSyncUiState by mutableStateOf(BriefingSyncUiState())
     private var quickCaptureRequestState by mutableStateOf<QuickCaptureRequest?>(null)
-    private var pendingApkFile: File? = null
 
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -552,11 +548,10 @@ class MainActivity : ComponentActivity() {
                                 onCheckUpdate = {
                                     checkGitHubUpdate()
                                 },
-                                onDownloadAndInstallUpdate = { release ->
-                                    downloadAndInstall(release)
-                                },
-                                onOpenUnknownSourcesSettings = {
-                                    openUnknownSourcesSettings()
+                                onOpenReleases = {
+                                    val page = Uri.parse("https://github.com/${BriefingSettings.DEFAULT_GITHUB_REPO}/releases")
+                                    runCatching { startActivity(Intent(Intent.ACTION_VIEW, page)) }
+                                        .onFailure { Toast.makeText(this@MainActivity, "릴리스 페이지를 열 수 없습니다.", Toast.LENGTH_SHORT).show() }
                                 },
                                 onBack = { currentScreen = AppScreen.BRIEFING }
                             )
@@ -616,13 +611,6 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             reloadCalendarEvents()
             refreshDiagnosticsOnly()
-            // 알 수 없는 앱 설치 권한을 방금 허용하고 돌아온 경우 대기 중인 APK 자동 실행
-            val pending = pendingApkFile
-            if (pending != null && pending.exists() && packageManager.canRequestPackageInstalls()) {
-                pendingApkFile = null
-                updaterUiState = updaterUiState.copy(needsInstallPermission = false)
-                GitHubReleaseUpdater.launchApkInstaller(this@MainActivity, pending)
-            }
         }
     }
 
@@ -940,16 +928,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun openUnknownSourcesSettings() {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-            Uri.parse("package:$packageName")
-        )
-        if (runCatching { startActivity(intent) }.isFailure) {
-            openAppDetailsSettings()
-        }
-    }
-
     private fun openAppDetailsSettings() {
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -969,7 +947,6 @@ class MainActivity : ComponentActivity() {
                     val rel = outcome.release
                     val msg = when {
                         !rel.isNewerAvailable -> "현재 최신 버전(v${BuildConfig.VERSION_NAME})을 사용 중입니다. (최신 릴리스: ${rel.tagName})"
-                        rel.apkDownloadUrl == null -> "새 버전(${rel.tagName})이 있지만 릴리스에 APK 파일이 첨부되지 않았습니다."
                         else -> "새 버전 ${rel.tagName} 업데이트가 준비되었습니다."
                     }
                     updaterUiState = updaterUiState.copy(
@@ -991,60 +968,6 @@ class MainActivity : ComponentActivity() {
                         statusMessage = outcome.message
                     )
                 }
-            }
-        }
-    }
-
-    private fun downloadAndInstall(release: ReleaseInfo) {
-        lifecycleScope.launch {
-            updaterUiState = updaterUiState.copy(
-                isDownloading = true,
-                downloadProgress = 0f,
-                statusMessage = "APK 다운로드 중..."
-            )
-            val result = GitHubReleaseUpdater.downloadApk(
-                context = applicationContext,
-                release = release,
-                onProgress = { progress ->
-                    updaterUiState = updaterUiState.copy(downloadProgress = progress)
-                }
-            )
-            result.onSuccess { file ->
-                updaterUiState = updaterUiState.copy(
-                    isDownloading = false,
-                    downloadProgress = 1f
-                )
-                when (val launch = GitHubReleaseUpdater.launchApkInstaller(this@MainActivity, file)) {
-                    InstallLaunchOutcome.Launched -> {
-                        updaterUiState = updaterUiState.copy(
-                            statusMessage = "설치 화면을 열었습니다. 업데이트 완료 후 Now Bar가 자동 복구됩니다."
-                        )
-                    }
-                    InstallLaunchOutcome.NeedsInstallPermission -> {
-                        pendingApkFile = file
-                        updaterUiState = updaterUiState.copy(
-                            needsInstallPermission = true,
-                            statusMessage = "APK 설치를 위해 '출처를 알 수 없는 앱 설치' 권한을 허용해 주세요."
-                        )
-                    }
-                    is InstallLaunchOutcome.Error -> {
-                        updaterUiState = updaterUiState.copy(statusMessage = launch.message)
-                    }
-                }
-            }.onFailure { ex ->
-                val rawMsg = ex.localizedMessage.orEmpty()
-                val safeMsg = if (rawMsg.isBlank() ||
-                    rawMsg.contains("github", ignoreCase = true) ||
-                    rawMsg.contains("http", ignoreCase = true)
-                ) {
-                    "APK 다운로드 중 오류가 발생했습니다. 네트워크를 확인해 주세요."
-                } else {
-                    rawMsg
-                }
-                updaterUiState = updaterUiState.copy(
-                    isDownloading = false,
-                    statusMessage = safeMsg
-                )
             }
         }
     }

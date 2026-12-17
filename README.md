@@ -15,14 +15,12 @@ Galaxy S25(One UI 8 / Android 16 이상)의 **Now Bar**와 **상태바 실시간
 ## 설치 안내
 
 ### 1. APK 다운로드 및 설치
-1. 이 저장소의 [**Releases 페이지**](https://github.com/Jungur1/myui-nowbar-briefing/releases/latest)에서 최신 `todo-briefing-v*.apk` 파일을 갤럭시 기기에 내려받습니다.
-2. 내려받은 APK 파일을 열어 설치합니다.
-3. 설치 중 **"출처를 알 수 없는 앱 설치"** 안내가 나오면 브라우저 또는 내 파일 앱의 설치 권한을 허용한 뒤 계속 진행합니다.
-4. 이전에 `뮤이 브리핑`(`com.jungur1.myuibriefing`, v0.3.x)을 설치해 사용했다면 패키지명이 바뀌어 덮어쓰기 업데이트가 되지 않습니다. **`투두브리핑` v1.0.0을 새로 설치**한 뒤 기존 앱은 필요에 따라 제거하세요.
+- Google Play 프로텍트가 차단한 버전은 설치하지 마세요. 보호 기능을 유지하고 검토 결과를 기다려 주세요.
+- 배포 파일은 [GitHub Releases](https://github.com/Jungur1/myui-nowbar-briefing/releases)에서 관리합니다. 파일 해시와 서명 일치는 악성 여부에 대한 판정이 아닙니다.
 
-### 2. 앱 내 자동 업데이트
-- 설치 후 메인 화면 오른쪽 위 **`⋮` 메뉴 → `설정` → `앱 업데이트`** 카드에서 **`업데이트 확인`**을 누르면 최신 릴리스를 자동으로 확인합니다.
-- 새 버전이 있으면 앱 안에서 APK 다운로드(SHA-256 무결성 검증 포함) 및 설치 화면 실행까지 한 번에 진행되며, 교체 완료 후 `MY_PACKAGE_REPLACED` 리시버가 Now Bar와 자동 갱신 스케줄러를 자동으로 복구합니다.
+### 2. 앱 업데이트 확인
+- 설정 → 앱 업데이트에서 새 버전과 변경 사항을 확인할 수 있습니다.
+- 앱은 APK를 직접 다운로드하거나 설치하지 않습니다. 릴리스 보기는 공식 저장소 페이지를 엽니다.
 
 ---
 
@@ -100,7 +98,7 @@ Google Play 스토어 외 경로로 직접 설치(사이드로드)한 앱이 Gal
 ## 직접 빌드 및 테스트
 
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat testDebugUnitTest assembleRelease
 ```
 
-생성된 APK 경로: `app/build/outputs/apk/debug/app-debug.apk`
+로컬 Release 빌드는 서명되지 않습니다. CI는 테스트를 통과한 Release APK를 기존 키로 서명하고 검증한 뒤 GitHub 릴리스 초안으로 저장합니다.

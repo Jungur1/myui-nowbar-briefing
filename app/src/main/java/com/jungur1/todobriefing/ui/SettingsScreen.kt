@@ -16,7 +16,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -52,11 +51,8 @@ import java.util.Locale
 
 data class UpdaterUiState(
     val isChecking: Boolean = false,
-    val isDownloading: Boolean = false,
-    val downloadProgress: Float = 0f,
     val statusMessage: String? = null,
     val latestRelease: ReleaseInfo? = null,
-    val needsInstallPermission: Boolean = false
 )
 
 data class BriefingSyncUiState(
@@ -98,8 +94,7 @@ fun SettingsScreen(
     onDisableTodoServer: () -> Unit,
     onRequestCalendarPermission: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onDownloadAndInstallUpdate: (ReleaseInfo) -> Unit,
-    onOpenUnknownSourcesSettings: () -> Unit,
+    onOpenReleases: () -> Unit,
     onBack: () -> Unit
 ) {
     var manualChip by remember(settings.manualChipText) { mutableStateOf(settings.manualChipText) }
@@ -917,47 +912,16 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onCheckUpdate,
-                        enabled = !updaterState.isChecking && !updaterState.isDownloading,
+                        enabled = !updaterState.isChecking,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(if (updaterState.isChecking) "확인 중..." else "업데이트 확인")
                     }
 
-                    val rel = updaterState.latestRelease
-                    if (rel != null && rel.isNewerAvailable && rel.apkDownloadUrl != null) {
-                        FilledTonalButton(
-                            onClick = { onDownloadAndInstallUpdate(rel) },
-                            enabled = !updaterState.isDownloading,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(if (updaterState.isDownloading) "다운로드 중..." else "v${rel.versionName} 설치")
-                        }
-                    }
+                    OutlinedButton(onClick = onOpenReleases) { Text("릴리스 보기") }
                 }
-
-                if (updaterState.isDownloading) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { updaterState.downloadProgress },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = "APK 다운로드 중 ${(updaterState.downloadProgress * 100).toInt()}%",
-                        color = palette.textSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-
-                if (updaterState.needsInstallPermission) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onOpenUnknownSourcesSettings,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("출처를 알 수 없는 앱 설치 허용 열기")
-                    }
-                }
-
+                Text("버전과 변경 사항만 확인합니다. Play 프로텍트 경고가 뜨면 설치를 중단하세요.",
+                    color = palette.textSecondary, fontSize = 12.sp)
                 if (!updaterState.statusMessage.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(

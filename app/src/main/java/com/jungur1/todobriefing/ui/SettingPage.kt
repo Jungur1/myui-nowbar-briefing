@@ -15,7 +15,7 @@ internal enum class SettingPage(val group: String, val title: String, val hint: 
     SERVER("연동", "투두 서버", "할 일 동기화 · 연결 상태", "주소 토큰 cloudflare 투두서버"),
     FEED("연동", "뮤이 브리핑", "피드 · Drive 파일 · 자동 동기화", "아침 연동 API URL 인증 토큰 CF Access 드라이브 15분"),
     REFRESH("연동", "캘린더와 갱신", "일정 권한 · 데이터 새로고침", "달력 자동 강제 실데이터"),
-    UPDATE("시스템", "앱 업데이트", "새 버전 확인 · 설치", "github 토큰 인증 다운로드 릴리스 apk"),
+    UPDATE("시스템", "앱 업데이트", "새 버전 확인 · 릴리스", "github 토큰 인증 다운로드 릴리스 apk"),
     PERMISSION("시스템","권한과 진단","알림 · 캘린더 · 정확한 알람 · 배터리","테스트 권한 설정"),
     LOCK("시스템","화면 잠금","앱 · 일기 · 생체 인증","지문 보안 비밀번호"),
     ABOUT("시스템", "앱 정보", "제품 소개 · 개인정보", "버전");
