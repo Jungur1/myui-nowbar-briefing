@@ -144,4 +144,4 @@ check(moved.data.todos.filter(t => t.list === tag && t.listColor === 4).length =
 for (const id of [a1.id, a2.id, a3.id, appRoutine.id]) await tool("delete_todo", { id });
 
 console.log(failures === 0 ? "\n모두 통과" : `\n실패 ${failures}건`);
-process.exit(failures === 0 ? 0 : 1);
+if (failures) process.exitCode = 1;

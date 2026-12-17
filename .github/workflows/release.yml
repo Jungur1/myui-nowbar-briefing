@@ -81,6 +81,19 @@ jobs:
 
           prev_tag = sh("git", "describe", "--tags", "--abbrev=0", "--match", "v*", check=False)
 
+          if event_name == "push":
+              revision = f"{prev_tag}..HEAD" if prev_tag else "-1"
+              messages = sh("git", "log", revision, "--no-merges", "--format=%B%x00").split("\x00")
+              subjects = [msg.strip().split("\n", 1)[0] for msg in messages]
+              if any(re.match(r"^\w+(\([^)]+\))?!:", subj) for subj in subjects) or any(
+                  re.search(r"^BREAKING[ -]CHANGE:", msg, re.MULTILINE) for msg in messages
+              ):
+                  bump_type = "major"
+              elif any(re.match(r"^feat(\([^)]+\))?:", subj) for subj in subjects):
+                  bump_type = "minor"
+              else:
+                  bump_type = "patch"
+
           gradle_path = Path("app/build.gradle.kts")
           gradle_text = gradle_path.read_text(encoding="utf-8")
 
@@ -207,6 +220,7 @@ jobs:
           RELEASE_TITLE: ${{ steps.version.outputs.release_title }}
         run: |
           python3 - <<'PY'
+          import re
           import hashlib
           import os
           import shutil
@@ -239,7 +253,7 @@ jobs:
               text=True,
           )
 
-          change_lines = []
+          groups = {"새 기능": [], "오류 수정": [], "기타 개선": []}
           for entry in raw.split(sep):
               entry = entry.strip()
               if not entry:
@@ -251,9 +265,14 @@ jobs:
               subject = parts[1].strip()
               body = parts[2] if len(parts) > 2 else ""
 
-              if subject.startswith("chore(release):"):
+              if subject.startswith(("chore(release):", "ci:")):
                   continue
 
+              kind = re.match(r"^(\w+)(\([^)]+\))?!?:\s*", subject)
+              category = {"feat": "새 기능", "fix": "오류 수정"}.get(kind[1] if kind else "", "기타 개선")
+              change_lines = groups[category]
+              if kind:
+                  subject = subject[kind.end():]
               change_lines.append(f"- **{subject}** (`{short_hash}`)")
               in_bullet = False
               for line in body.splitlines():
@@ -273,6 +292,10 @@ jobs:
                       change_lines.append(f"  - {stripped}")
                       in_bullet = True
 
+          change_lines = []
+          for label, lines in groups.items():
+              if lines:
+                  change_lines.extend(["", f"#### {label}", *lines])
           if not change_lines:
               change_lines.append("- 버전 업데이트 및 빌드 점검")
 
