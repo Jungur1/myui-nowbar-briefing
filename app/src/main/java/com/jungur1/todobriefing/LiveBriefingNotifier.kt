@@ -360,7 +360,8 @@ object LiveBriefingNotifier {
         events: List<CalendarEvent>,
         weather: WeatherInfo?,
         settings: BriefingSettings,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        updating: Boolean = false
     ): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureChannel(context)
@@ -371,6 +372,10 @@ object LiveBriefingNotifier {
             CHANNEL_ID_MORNING_SILENT
         }
 
+        if (todos.none { !it.isDone }) {
+            context.getSystemService(NotificationManager::class.java).cancel(MORNING_ALARM_NOTIFICATION_ID)
+            return false
+        }
         val morningCopy = BriefingEngine.buildTimeBasedBriefingMessage(
             slot = TimeOfDaySlot.MORNING,
             todos = todos,
@@ -433,6 +438,7 @@ object LiveBriefingNotifier {
         val notification = Notification.Builder(context, channelId)
             .setSmallIcon(R.drawable.ic_briefing_status)
             .setContentTitle(title)
+            .setOnlyAlertOnce(updating)
             .setContentText(morningCopy.headline)
             .setStyle(Notification.BigTextStyle().bigText(bigText))
             .setCategory(Notification.CATEGORY_ALARM)

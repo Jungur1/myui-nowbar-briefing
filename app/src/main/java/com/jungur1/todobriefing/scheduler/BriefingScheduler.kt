@@ -228,14 +228,16 @@ object BriefingScheduler {
         // 내일 같은 시각의 아침 알람을 다시 예약한다.
         scheduleMorningAlarm(appContext, settings, nowMillis + 60_000L)
 
-        return LiveBriefingNotifier.postMorningBriefingAlarm(
+        return notificationMutex.withLock {
+            LiveBriefingNotifier.postMorningBriefingAlarm(
             context = appContext,
-            todos = state.todos,
+            todos = store.notificationState().todos,
             events = events,
             weather = weather,
             settings = settings,
             nowMillis = nowMillis
-        )
+            )
+        }
     }
 
     private fun buildAlarmPendingIntent(
@@ -363,7 +365,7 @@ object BriefingScheduler {
                     )
                 })
             if (outcome is TodoServerOutcome.Error) store.recordTodoServerStatus(outcome.message, failed = true)
-            if (outcome is TodoServerOutcome.Success) TodoReminderReceiver.schedule(appContext, store.getState().allTodos)
+
             outcome
         }
     }
@@ -407,7 +409,7 @@ object BriefingScheduler {
         if (includeExternalSync) {
             runCatching { syncExternalBriefing(appContext, forceManual = false) }
         }
-        TodoReminderReceiver.schedule(appContext, store.getState().allTodos)
+
         runCatching { syncTodoServer(appContext) }
 
         val state = store.getState()
@@ -425,7 +427,34 @@ object BriefingScheduler {
         scheduleMorningAlarm(appContext, settings, nowMillis)
         TodoBriefingWidgetUpdater.updateAll(appContext)
 
-        val active = BriefingEngine.liveWindows(events).firstOrNull { displayTime in it }
+        return refreshNotifications(appContext, forceIfDismissed, restore = true)
+    }
+
+    internal val notificationMutex = Mutex()
+
+    internal suspend fun refreshNotifications(appContext: Context, forceIfDismissed: Boolean = false, restore: Boolean = false): PostResult? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            notificationMutex.withLock { renderNotifications(appContext, forceIfDismissed, restore) }
+        }
+
+    private suspend fun renderNotifications(appContext: Context, forceIfDismissed: Boolean, restore: Boolean): PostResult? {
+        val store = BriefingStore(appContext)
+        val state = store.notificationState()
+        val settings = state.settings
+        val nowMillis = System.currentTimeMillis()
+        runCatching { TodoReminderReceiver.schedule(appContext, state.allTodos, restore) }
+        val manager = appContext.getSystemService(android.app.NotificationManager::class.java)
+        if (state.todos.none { !it.isDone }) {
+            manager.cancel(LiveBriefingNotifier.MORNING_ALARM_NOTIFICATION_ID)
+            LiveBriefingNotifier.dismiss(appContext)
+            return null
+        }
+        val events = BriefingEngine.mergeEvents(CalendarRepository.loadTodayEvents(appContext, nowMillis), state.syncedSnapshot.events)
+        if (manager.activeNotifications.any { it.id == LiveBriefingNotifier.MORNING_ALARM_NOTIFICATION_ID }) {
+            LiveBriefingNotifier.postMorningBriefingAlarm(appContext, state.todos, events,
+                state.syncedSnapshot.weather ?: state.cachedWeather, settings, nowMillis, updating = true)
+        }
+        val active = BriefingEngine.liveWindows(events).firstOrNull { nowMillis in it }
         if (!settings.isLiveEnabled || (settings.eventOnly && active == null)) {
             LiveBriefingNotifier.dismiss(appContext)
             return null

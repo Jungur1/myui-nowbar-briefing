@@ -8,6 +8,7 @@ import com.jungur1.todobriefing.data.BriefingStore
 import com.jungur1.todobriefing.model.BriefingTodo
 import kotlinx.coroutines.*
 import java.time.*
+import kotlinx.coroutines.sync.withLock
 
 class TodoReminderReceiver : BroadcastReceiver() {
     companion object {
@@ -16,16 +17,26 @@ class TodoReminderReceiver : BroadcastReceiver() {
             LocalDateTime.parse(time.replace(' ', 'T')).atZone(ZoneId.of("Asia/Seoul")).toInstant().toEpochMilli()
         }.getOrNull()
 
+        internal fun pendingTimes(todos: List<BriefingTodo>, now: Long) = todos.flatMap { todo ->
+            todo.reminder.filter { (millis(it) ?: 0L) > now && eligible(todo, it, now) }
+        }.toSet()
+
+        internal fun liveTags(todos: List<BriefingTodo>) = todos.filterNot { it.isDone }
+            .flatMap { todo -> todo.reminder.map { todo.id + it } }.toSet()
+
         @Synchronized
-        fun schedule(context: Context, todos: List<BriefingTodo>) {
+        fun schedule(context: Context, todos: List<BriefingTodo>, restore: Boolean) {
             val manager = context.getSystemService(AlarmManager::class.java) ?: return
             val prefs = context.getSharedPreferences(CHANNEL, Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
-            val times = todos.flatMap { it.reminder }.distinct().filterTo(mutableSetOf()) { time ->
-                (millis(time) ?: 0L) > now && todos.any { time in it.reminder && eligible(it, time, now) }
-            }
+            val times = pendingTimes(todos, now)
+            val notes = context.getSystemService(NotificationManager::class.java)
+            val keep = liveTags(todos)
+            notes.activeNotifications.filter { it.id == 1 && it.notification.channelId == CHANNEL && it.tag !in keep }
+                .forEach { notes.cancel(it.tag, it.id) }
             val old = prefs.getStringSet("times", emptySet()).orEmpty()
             for (time in old + times) {
+                if (!restore && time in old && time in times) continue
                 val at = millis(time) ?: continue
                 val intent = Intent(context, TodoReminderReceiver::class.java).setData(Uri.parse("todo://alarm/$at"))
                     .putExtra("time", time)
@@ -57,13 +68,15 @@ class TodoReminderReceiver : BroadcastReceiver() {
                 if (!manager.areNotificationsEnabled()) return@launch
                 manager.createNotificationChannel(NotificationChannel(CHANNEL, "할 일 알림", NotificationManager.IMPORTANCE_HIGH))
                 val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-                for (todo in store.getState().allTodos) {
-                    if (todo.isDone || time !in todo.reminder) continue
-                    val note = Notification.Builder(context, CHANNEL)
-                        .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                        .setContentTitle(todo.title).setContentText(time)
-                        .setContentIntent(open).setAutoCancel(true).build()
-                    manager.notify(todo.id + time, 1, note)
+                BriefingScheduler.notificationMutex.withLock {
+                    for (todo in store.notificationState().allTodos) {
+                        if (todo.isDone || time !in todo.reminder) continue
+                        val note = Notification.Builder(context, CHANNEL)
+                            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                            .setContentTitle(todo.title).setContentText(time)
+                            .setContentIntent(open).setAutoCancel(true).build()
+                        manager.notify(todo.id + time, 1, note)
+                    }
                 }
             } finally {
                 result.finish()

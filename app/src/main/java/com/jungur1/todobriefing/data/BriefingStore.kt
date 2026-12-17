@@ -54,6 +54,25 @@ data class StoredBriefingState(
 
 class BriefingStore(private val context: Context) {
 
+    private suspend fun DataStore<Preferences>.edit(
+        transform: suspend (androidx.datastore.preferences.core.MutablePreferences) -> Unit
+    ): Preferences {
+        var changed = false
+        val result = editPreferences { prefs ->
+            withContext(Dispatchers.Default) {
+                val before = prefs[Keys.TODOS_JSON]
+                transform(prefs)
+                changed = before != prefs[Keys.TODOS_JSON]
+            }
+        }
+        if (changed) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            runCatching { com.jungur1.todobriefing.scheduler.BriefingScheduler.refreshNotifications(context.applicationContext) }
+        }
+        return result
+    }
+
+    suspend fun notificationState() = decodeState(context.briefingDataStore.data.first(), false)
+
     private object Keys {
         val INITIALIZED = booleanPreferencesKey("initialized_v2")
         val TODOS_JSON = stringPreferencesKey("todos_json")
@@ -603,7 +622,7 @@ class BriefingStore(private val context: Context) {
         }
     }
 
-    private fun decodeState(prefs: Preferences): StoredBriefingState {
+    private fun decodeState(prefs: Preferences, history: Boolean = true): StoredBriefingState {
         val todos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
         val chipFormat = prefs[Keys.CHIP_FORMAT]
             ?.let { runCatching { ChipFormat.valueOf(it) }.getOrNull() }
@@ -678,7 +697,7 @@ class BriefingStore(private val context: Context) {
         )
         val snapshot = decodeSnapshot(prefs[Keys.SYNCED_SNAPSHOT_JSON].orEmpty())
         val cachedWeather = decodeWeather(prefs[Keys.CACHED_WEATHER_JSON].orEmpty())
-        val completionHistory = decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
+        val completionHistory = if (!history) emptyList() else decodeCompletionHistory(prefs[Keys.COMPLETION_HISTORY_JSON].orEmpty())
         val today = BriefingEngine.formatTodayDateKey()
         val index = todoIndex(todos)
         return StoredBriefingState(allTodos = todos,
@@ -955,9 +974,7 @@ internal fun encodeTodos(todos: List<BriefingTodo>): String {
     return array.toString()
 }
 
-private suspend fun DataStore<Preferences>.edit(
-    transform: suspend (androidx.datastore.preferences.core.MutablePreferences) -> Unit
-) = editPreferences { prefs -> withContext(Dispatchers.Default) { transform(prefs) } }
+
 
 private var cachedJson: String? = null
 private var cachedRows = emptyList<BriefingTodo>()
