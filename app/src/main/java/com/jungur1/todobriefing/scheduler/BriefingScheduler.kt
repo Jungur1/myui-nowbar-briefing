@@ -118,11 +118,10 @@ object BriefingScheduler {
             return
         }
 
-        val triggerMillis = BriefingEngine.computeNextMorningAlarmMillis(
-            hour = settings.morningAlarmHour,
-            minute = settings.morningAlarmMinute,
-            nowMillis = nowMillis
-        )
+        val triggerMillis = settings.alerts.next(
+            java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()),
+            settings.morningAlarmHour*60+settings.morningAlarmMinute
+        ) ?: run { alarmManager.cancel(morningPending); return }
 
         val scheduledExact = if (canScheduleExactAlarms(context)) {
             runCatching {
@@ -422,6 +421,7 @@ object BriefingScheduler {
         }
 
         schedulePeriodicRefresh(appContext)
+        runCatching { LiveBriefingNotifier.eveningIfDue(appContext,settings,state.todos,nowMillis) }
         val displayTime = System.currentTimeMillis()
         scheduleNextAlarms(appContext, events, displayTime)
         scheduleMorningAlarm(appContext, settings, nowMillis)

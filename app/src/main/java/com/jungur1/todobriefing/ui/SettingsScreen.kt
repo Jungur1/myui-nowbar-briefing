@@ -72,6 +72,7 @@ data class BriefingSyncUiState(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    openDiagnostics:()->Unit,
     trash:List<com.jungur1.todobriefing.model.BriefingTodo>,
     restore:(com.jungur1.todobriefing.model.BriefingTodo)->Unit,
     settings: BriefingSettings,
@@ -159,7 +160,7 @@ fun SettingsScreen(
                 ToggleRow(
                     title = "아침 브리핑 알람 사용",
                     subtitle = if (settings.morningAlarmEnabled) {
-                        "매일 ${BriefingEngine.formatAlarmTimeKorean(settings.morningAlarmHour, settings.morningAlarmMinute)}에 브리핑 알람이 울립니다."
+                        "기본 ${BriefingEngine.formatAlarmTimeKorean(settings.morningAlarmHour, settings.morningAlarmMinute)}에 브리핑 알람이 울립니다."
                     } else {
                         "켜면 설정한 아침 시간에 브리핑 알람을 보냅니다."
                     },
@@ -257,6 +258,9 @@ fun SettingsScreen(
                     }
                 }
             }
+         }
+        if (page == SettingPage.ALARM || page==SettingPage.WIDGET) item {
+            GlassCard(palette,reduceTransparency) { AlertOptions(page,settings,palette,onUpdateSettings) }
         }
         if (page == SettingPage.BAR) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
@@ -355,17 +359,7 @@ fun SettingsScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-                ToggleRow(
-                    title = "잠금화면 개인정보 요약 모드",
-                    subtitle = "잠금화면에서는 일정 제목 대신 '남은 할 일 · 진행률'만 표시합니다.",
-                    checked = settings.hideDetailsOnLockscreen,
-                    palette = palette,
-                    onCheckedChange = { hide ->
-                        onUpdateSettings { it.copy(hideDetailsOnLockscreen = hide) }
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
+                AlertOptions(page,settings,palette,onUpdateSettings)
                 val settingsContext = LocalContext.current
                 Text(
                     text = "Now Bar에 앱 이름만 뜨면 잠금화면 내용 표시가 꺼진 것입니다. 아래 버튼에서 이 앱의 알림 설정을 열어 '잠금화면에 표시'와 내용 표시를 켜세요.",
@@ -877,6 +871,10 @@ fun SettingsScreen(
         if (page == SettingPage.UPDATE) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 val ctx = LocalContext.current
+                StyleOptions("앱 시작 시 새 버전 확인",settings.alerts.updates,
+                    listOf(0 to "수동",1 to "하루",3 to "3일",7 to "매주")) { days ->
+                    onUpdateSettings { it.copy(alerts=it.alerts.copy(updates=days)) }
+                }
                 val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
                 var draft by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf(if (store.configured) "토큰 저장됨" else "익명 조회") }
@@ -976,6 +974,18 @@ fun SettingsScreen(
             }
         }
 
+        if (page == SettingPage.PERMISSION) item {
+            GlassCard(palette,reduceTransparency) {
+                TextButton(openDiagnostics) { Text("알림·Now Bar·배터리 진단 열기") }
+                TextButton(onTestMorningAlarm) { Text("브리핑 알림 테스트") }
+                TextButton(onRequestCalendarPermission, enabled=diagnostics?.hasCalendarPermission!=true) {
+                    Text(if(diagnostics?.hasCalendarPermission==true) "캘린더 허용됨" else "캘린더 권한 요청")
+                }
+                TextButton(onOpenExactAlarmSettings, enabled=!canScheduleExactAlarms) {
+                    Text(if(canScheduleExactAlarms) "정확한 알람 허용됨" else "정확한 알람 설정")
+                }
+            }
+        }
         if (page == SettingPage.LOCK) item { GlassCard(palette,reduceTransparency) { LockOptions(palette) } }
         if (page == SettingPage.ABOUT) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {

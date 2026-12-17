@@ -366,7 +366,7 @@ object LiveBriefingNotifier {
         if (!hasNotificationPermission(context)) return false
         ensureChannel(context)
 
-        val channelId = if (settings.morningAlarmPlaySound) {
+        val channelId = if (settings.morningAlarmPlaySound && !settings.alerts.quiet(java.time.Instant.ofEpochMilli(nowMillis).atZone(java.time.ZoneId.systemDefault()).hour)) {
             CHANNEL_ID_MORNING_ALARM
         } else {
             CHANNEL_ID_MORNING_SILENT
@@ -442,7 +442,7 @@ object LiveBriefingNotifier {
             .setContentText(morningCopy.headline)
             .setStyle(Notification.BigTextStyle().bigText(bigText))
             .setCategory(Notification.CATEGORY_ALARM)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(if(settings.hideDetailsOnLockscreen) Notification.VISIBILITY_PRIVATE else Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()
@@ -450,6 +450,29 @@ object LiveBriefingNotifier {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.notify(MORNING_ALARM_NOTIFICATION_ID, notification)
         return true
+    }
+
+    @Synchronized
+    fun eveningIfDue(context:Context,settings:BriefingSettings,todos:List<BriefingTodo>,now:Long) {
+        val a=settings.alerts
+        val at=java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+        val prefs=context.getSharedPreferences("evening",0)
+        val date=at.toLocalDate().toString()
+        val count=todos.count { !it.isDone }
+        val manager=context.getSystemService(NotificationManager::class.java)
+        if(a.evening<0 || count==0 || at.hour !in a.evening..22 || a.quiet(at.hour)) {
+            manager.cancel(8731)
+            return
+        }
+        if(prefs.getString("sent","")==date || !hasNotificationPermission(context)) return
+        ensureChannel(context)
+        val intent=PendingIntent.getActivity(context,8731,Intent(context,MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        manager.notify(8731,Notification.Builder(context,CHANNEL_ID_MORNING_SILENT)
+            .setSmallIcon(R.drawable.ic_briefing_status).setContentTitle("저녁 투두브리핑")
+            .setContentText("오늘 남은 할 일 ${count}개").setContentIntent(intent).setAutoCancel(true)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setTimeoutAfter(7200000L).build())
+        prefs.edit().putString("sent",date).apply()
     }
 
     fun readDiagnostics(context: Context, payload: BriefingPayload): LiveDiagnostics {

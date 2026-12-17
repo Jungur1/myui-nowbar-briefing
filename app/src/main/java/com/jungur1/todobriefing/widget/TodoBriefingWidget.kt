@@ -72,6 +72,7 @@ class TodoBriefingWidget : GlanceAppWidget() {
         provideContent {
             GlanceTheme {
                 WidgetBody(
+                    options=state.settings.alerts,
                     context = context,
                     badge = badge,
                     totalCount = todos.size,
@@ -88,6 +89,7 @@ class TodoBriefingWidget : GlanceAppWidget() {
 
 @Composable
 private fun WidgetBody(
+    options: com.jungur1.todobriefing.model.AlertPrefs,
     badge:String?,
     context: Context,
     totalCount: Int,
@@ -97,7 +99,13 @@ private fun WidgetBody(
     imminentTodoId: String?,
     visibleTodos: List<BriefingTodo>
 ) {
-    val bgColor = ColorProvider(Color(0xFF141B30))
+    val surface=when(options.widgetTheme) {
+        "oled" -> Color.Black
+        "forest" -> Color(0xFF103B34)
+        "plum" -> Color(0xFF43253B)
+        else -> Color(0xFF141B30)
+    }
+    val bgColor = ColorProvider(surface.copy(alpha=options.opacity.coerceIn(60,100)/100f))
     val cardColor = ColorProvider(Color(0xFF1E2944))
     val textPrimary = ColorProvider(Color(0xFFF8FAFC))
     val textSecondary = ColorProvider(Color(0xFF94A3B8))
@@ -132,7 +140,7 @@ private fun WidgetBody(
                     maxLines = 1,
                     style = TextStyle(
                         color = textPrimary,
-                        fontSize = 15.sp,
+                        fontSize = (15 * options.scale / 100f).sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -150,7 +158,7 @@ private fun WidgetBody(
                     text = sub,
                     style = TextStyle(
                         color = textSecondary,
-                        fontSize = 11.sp
+                        fontSize = (11 * options.scale / 100f).sp
                     )
                 )
             }
@@ -158,7 +166,7 @@ private fun WidgetBody(
                 text = "+ 추가",
                 style = TextStyle(
                     color = accent,
-                    fontSize = 12.sp,
+                    fontSize = (12 * options.scale / 100f).sp,
                     fontWeight = FontWeight.Bold
                 ),
                 modifier = GlanceModifier
@@ -186,7 +194,7 @@ private fun WidgetBody(
                     text = if (totalCount > 0) "오늘 할 일을 모두 마쳤어요!" else "탭해서 오늘 할 일을 추가해 보세요",
                     style = TextStyle(
                         color = if (totalCount > 0) success else textSecondary,
-                        fontSize = 13.sp,
+                        fontSize = (13 * options.scale / 100f).sp,
                         fontWeight = FontWeight.Medium
                     )
                 )
@@ -226,7 +234,7 @@ private fun WidgetBody(
                             text = prefix + todo.title,
                             style = TextStyle(
                                 color = textPrimary,
-                                fontSize = 13.sp,
+                                fontSize = (13 * options.scale / 100f).sp,
                                 fontWeight = if (todo.isPriority || isImminent) FontWeight.Bold else FontWeight.Normal
                             ),
                             maxLines = 1,
@@ -238,7 +246,7 @@ private fun WidgetBody(
                                 text = meta,
                                 style = TextStyle(
                                     color = if (isImminent) warning else accent,
-                                    fontSize = 11.sp,
+                                    fontSize = (11 * options.scale / 100f).sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 maxLines = 1

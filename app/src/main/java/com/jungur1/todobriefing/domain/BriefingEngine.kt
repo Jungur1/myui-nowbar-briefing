@@ -684,7 +684,16 @@ object BriefingEngine {
             autoBody
         }
 
-        val publicTitle = "오늘 브리핑"
+        val orderedBody = settings.alerts.parts.mapNotNull {
+            when(it) {
+                "남은 개수" -> "남은 할 일 ${remainingCount}개"
+                "진행률" -> "$progress%"
+                "다음 할 일" -> nextTodo?.title
+                "다음 일정" -> nextEvent?.title
+                else -> null
+            }
+        }.joinToString(" · ")
+        val publicTitle = if(settings.alerts.privacy==3) "투두브리핑" else "오늘 브리핑"
         val publicBody = buildString {
             append(if (remainingCount == 0 && todos.isNotEmpty()) "오늘 할 일 완료" else "남은 할 일 ${remainingCount}개")
             append(" · 진행률 ")
@@ -699,9 +708,13 @@ object BriefingEngine {
         return BriefingPayload(
             chipText = chip,
             title = finalTitle,
-            body = finalBody,
+            body = if (settings.useManualOverride || orderedBody.isBlank()) finalBody else orderedBody,
             publicSummaryTitle = publicTitle,
-            publicSummaryBody = publicBody,
+            publicSummaryBody = when(settings.alerts.privacy) {
+                3 -> "투두브리핑"
+                2 -> "남은 할 일 ${remainingCount}개"
+                else -> publicBody
+            },
             progress = progress,
             milestonePoints = buildMilestonePoints(todos),
             timeOfDaySlot = slot,

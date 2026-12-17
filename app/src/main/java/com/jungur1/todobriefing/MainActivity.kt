@@ -178,7 +178,13 @@ class MainActivity : ComponentActivity() {
         }
 
         lifecycleScope.launch {
-            store.ensureInitializedAndRollover()
+            val preferences=store.ensureInitializedAndRollover().settings
+            val days=preferences.alerts.updates
+            val checks=getSharedPreferences("update_checks",0)
+            if(days>0 && System.currentTimeMillis()-checks.getLong("last",0)>=days*86400000L) {
+                checks.edit().putLong("last",System.currentTimeMillis()).apply()
+                checkGitHubUpdate()
+            }
             BriefingScheduler.schedulePeriodicRefresh(applicationContext)
             syncNow(forceIfDismissed = false)
         }
@@ -456,6 +462,7 @@ class MainActivity : ComponentActivity() {
                             )
 
                             AppScreen.SETTINGS -> SettingsScreen(
+                                openDiagnostics={ currentScreen=AppScreen.DIAGNOSTICS; refreshDiagnosticsOnly() },
                                 trash=stored.trash, restore={ task -> lifecycleScope.launch {
                                     store.restoreTodo(BriefingStore.DeletedTodo(task,0))
                                     scheduleTodoSync(true)

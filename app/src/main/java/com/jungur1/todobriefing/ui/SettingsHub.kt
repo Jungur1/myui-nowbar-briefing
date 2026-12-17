@@ -28,11 +28,13 @@ private fun SettingPage.icon() = when (this) {
     SettingPage.SWIPE -> Icons.Rounded.Swipe
     SettingPage.PLAN -> Icons.Rounded.AutoStories
     SettingPage.ALARM -> Icons.Rounded.Alarm
+    SettingPage.WIDGET -> Icons.Rounded.Widgets
     SettingPage.BAR -> Icons.Rounded.Notifications
     SettingPage.SERVER -> Icons.Rounded.CloudSync
     SettingPage.FEED -> Icons.Rounded.Feed
     SettingPage.REFRESH -> Icons.Rounded.CalendarMonth
     SettingPage.UPDATE -> Icons.Rounded.SystemUpdate
+    SettingPage.PERMISSION -> Icons.Rounded.MonitorHeart
     SettingPage.LOCK -> Icons.Rounded.Lock
     SettingPage.ABOUT -> Icons.Rounded.Info
 }
