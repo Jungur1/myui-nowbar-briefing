@@ -3,7 +3,7 @@ package com.jungur1.todobriefing.ui
 import com.jungur1.todobriefing.model.BriefingSettings
 
 internal enum class SettingPage(val group: String, val title: String, val hint: String, val keywords: String = "") {
-    STYLE("개인화", "테마와 화면", "화면 스타일 · 밝기 · 날씨 효과", "다크 라이트 시스템 OLED 유리 심플 글래스 하루 풍경 파스텔 투명도 고대비 배경"),
+    STYLE("개인화", "테마와 화면", "화면 스타일 · 밝기 · 날씨 효과", "사진 글꼴 글자 그림자 색상 모서리 프리셋 주말 자동 간격 야간 애니메이션 다크 라이트 시스템 OLED 유리 심플 글래스 하루 풍경 파스텔 투명도 고대비 배경"),
     HOME("개인화", "홈 화면과 하단 탭", "날씨와 일정 카드 · 할 일 간격", "오늘 내일 컴팩트 배치 모두보기"),
     SWIPE("개인화", "스와이프", "왼쪽 동작 · 길게 밀기", "제스처 삭제 내일 이월 바로 실행"),
     PLAN("개인화", "플래너와 기록", "디데이 · 반복 · 통계 · 일기 사진", "위젯 기념일 완료율 고급 스톱워치"),
@@ -23,7 +23,7 @@ internal enum class SettingPage(val group: String, val title: String, val hint: 
     fun defaults(s: BriefingSettings): BriefingSettings {
         val d = BriefingSettings()
         return when (this) {
-            STYLE -> s.copy(visualTheme=d.visualTheme, themeMode=d.themeMode,
+            STYLE -> s.copy(personal=d.personal, visualTheme=d.visualTheme, themeMode=d.themeMode,
                 weatherScene=d.weatherScene, reduceTransparency=d.reduceTransparency)
             HOME -> s.copy(bottomTabs=d.bottomTabs, showWeather=d.showWeather, showTodayEvents=d.showTodayEvents,
                 showTomorrowEvents=d.showTomorrowEvents, compactTodoLayout=d.compactTodoLayout)

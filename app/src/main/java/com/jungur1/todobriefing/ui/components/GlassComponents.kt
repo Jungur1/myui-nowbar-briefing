@@ -55,8 +55,11 @@ fun LiquidGlassBackground(
                 )
             )
     ) {
+        if (palette.appearance.personal.backdrop == "photo") {
+            com.jungur1.todobriefing.ui.PhotoBackdrop(palette.appearance.personal.photo)
+        }
         if (!reduceTransparency && palette.appearance.backdrop == Backdrop.HILLS) {
-            LandscapeBackground(palette, weather?.conditionText.orEmpty())
+            LandscapeBackground(palette, if (palette.appearance.personal.effectEnabled) palette.appearance.personal.weather.ifEmpty { weather?.conditionText.orEmpty() } else "")
         } else if (!reduceTransparency && palette.appearance.backdrop == Backdrop.DOTS) {
             Canvas(Modifier.fillMaxSize()) {
                 val grid = 16.dp.toPx()
@@ -116,7 +119,7 @@ fun GlassCard(
         shape = shape,
         color = fillColor,
         border = BorderStroke(1.dp, borderBrush),
-        shadowElevation = if (palette.isDark || task && opacity != null) 0.dp else 4.dp
+        shadowElevation = palette.appearance.personal.shadow.takeIf { it in 0..12 }?.dp ?: if (palette.isDark || task && opacity != null) 0.dp else 4.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -232,7 +235,7 @@ private fun LandscapeBackground(palette: TimeGlassPalette, condition: String) {
             for(i in 0..3) {
                 drawCircle(fog, r * (.7f + (i%2)*.22f), Offset(w*.61f+i*r*.85f,h*.38f))
             }
-            if (snow || rain) repeat(18) {
+            if (snow || rain) repeat(scene.personal.intensity.coerceIn(1, 45)) {
                 val pos=Offset(w*(.54f+(it*37%42)/100f), h*(.44f+(it*17%24)/100f))
                 if (snow) drawCircle(palette.textPrimary.copy(alpha=.20f),1.7.dp.toPx(),pos)
                 else drawLine(fog,pos,pos+Offset(-3.dp.toPx(),7.dp.toPx()),1.4.dp.toPx())

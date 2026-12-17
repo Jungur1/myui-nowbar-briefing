@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import com.jungur1.todobriefing.ui.theme.personalize
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -205,13 +206,17 @@ class MainActivity : ComponentActivity() {
             val hour = Calendar.getInstance().apply { timeInMillis = nowTickMillis }.get(Calendar.HOUR_OF_DAY)
             val timeSlot = BriefingEngine.resolveTimeOfDaySlot(hour)
             val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
-            val forceDark = when (stored.settings.themeMode) {
+            val style = stored.settings.personal.copy(effectEnabled = stored.settings.weatherScene)
+            val weekday = java.time.Instant.ofEpochMilli(nowTickMillis).atZone(java.time.ZoneId.systemDefault()).dayOfWeek.value
+            val effectiveTheme = style.resolve(stored.settings.visualTheme, hour, weekday >= 6)
+            val forceDark = if (style.autoDark) style.isNight(hour) else when (stored.settings.themeMode) {
                 com.jungur1.todobriefing.model.ThemeMode.SYSTEM -> systemDark
                 com.jungur1.todobriefing.model.ThemeMode.LIGHT -> false
                 com.jungur1.todobriefing.model.ThemeMode.DARK -> true
             }
-            val palette = remember(timeSlot, forceDark, stored.settings.visualTheme) {
-                TimePalettes.forSlot(timeSlot, forceDark).styled(stored.settings.visualTheme)
+            val palette = remember(timeSlot, forceDark, effectiveTheme, style) {
+                TimePalettes.forSlot(timeSlot, forceDark).styled(effectiveTheme)
+                    .personalize(style, effectiveTheme == com.jungur1.todobriefing.model.VisualTheme.OLED)
             }
 
             val powerManager = remember { getSystemService(PowerManager::class.java) }
@@ -236,10 +241,16 @@ class MainActivity : ComponentActivity() {
             }
             val effectiveWeather = stored.syncedSnapshot.weather ?: stored.cachedWeather
 
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+                    density.density, density.fontScale * style.scale.coerceIn(90,130) / 100f)
+            ) {
             MaterialTheme(colorScheme = colorScheme) {
                 // 한국어 줄바꿈: 어절(띄어쓰기) 단위로 줄을 나누고 문단 품질 줄바꿈을 쓴다.
                 ProvideTextStyle(
                     LocalTextStyle.current.copy(
+                        fontWeight = if (style.bold) androidx.compose.ui.text.font.FontWeight.Bold else LocalTextStyle.current.fontWeight,
                         lineBreak = LineBreak(
                             strategy = LineBreak.Strategy.HighQuality,
                             strictness = LineBreak.Strictness.Strict,
@@ -544,6 +555,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 }
+            }
             }
         }
     }

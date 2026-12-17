@@ -284,6 +284,7 @@ data class BriefingSettings(
     val allowSwipe: Boolean = true,
     val swipeTomorrow: Boolean = false,
     val swipeCommit: Boolean = true,
+    val personal: PersonalStyle = PersonalStyle(),
     val visualTheme: VisualTheme = VisualTheme.HORIZON,
     /** 전용 투두 서버(뮤이·요이가 MCP로 같이 쓰는 할 일 저장소) 동기화 */
     val todoServerEnabled: Boolean = false,

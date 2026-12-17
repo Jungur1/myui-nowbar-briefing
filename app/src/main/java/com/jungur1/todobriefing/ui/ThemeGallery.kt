@@ -32,7 +32,7 @@ internal fun ThemeGallery(settings: BriefingSettings, p: TimeGlassPalette, solid
         VisualTheme.entries.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { style ->
-                    val sample = base.styled(style)
+                    val sample = base.styled(style).personalize(PersonalStyle(), style == VisualTheme.OLED)
                     val active = style == settings.visualTheme
                     val shape = RoundedCornerShape(16.dp)
                     Column(Modifier.weight(1f).clip(shape).selectable(active, role = Role.RadioButton) { choose(style) }) {

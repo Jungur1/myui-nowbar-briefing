@@ -234,7 +234,7 @@ fun BriefingScreen(
     }
     val animatedProgress by animateFloatAsState(
         targetValue = completionPercent / 100f,
-        animationSpec = tween(durationMillis = 450),
+        animationSpec = tween(durationMillis = settings.personal.duration(450)),
         label = "todo_progress"
     )
     val completedCount = todos.count { it.isDone }
@@ -1985,7 +1985,7 @@ private fun TodoSwipeRow(
         targetValue = drag ?: target,
         animationSpec = when {
             drag != null -> snap()
-            committing != 0f -> tween(145)
+            committing != 0f -> tween(settings.personal.duration(145))
             else -> spring(dampingRatio = .82f, stiffness = 540f)
         },
         label = "todoSwipe"
@@ -2049,7 +2049,7 @@ private fun TodoSwipeRow(
             val action = if(deleting && settings.swipeTomorrow) "내일로" else if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
             val armed = settings.swipeCommit && drag != null && distance >= threshold
             val label = if (armed) "놓으면 $action" else action
-            val emphasis by animateFloatAsState(if (armed) 1.18f else 1f, tween(100), label = "action")
+            val emphasis by animateFloatAsState(if (armed) 1.18f else 1f, tween(settings.personal.duration(100)), label = "action")
             Box(Modifier.matchParentSize(), contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart) {
                 Row(
                     Modifier.width(with(density) { distance.toDp() }).padding(horizontal = 4.dp)

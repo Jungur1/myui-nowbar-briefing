@@ -446,7 +446,8 @@ fun SettingsScreen(
                         )
                     }
                 }
-                if (settings.visualTheme == com.jungur1.todobriefing.model.VisualTheme.HORIZON) {
+                PersonalEditor(settings, palette, onUpdateSettings)
+                if (settings.personal.backdrop == "hills" || (settings.personal.backdrop.isEmpty() && settings.visualTheme == com.jungur1.todobriefing.model.VisualTheme.HORIZON)) {
                     ToggleRow("풍경에 날씨 표시", "하루 풍경 배경에 기존 날씨 정보로 구름·비·눈을 표시합니다.",
                         settings.weatherScene, palette) { value -> onUpdateSettings { it.copy(weatherScene=value) } }
                 }

@@ -18,7 +18,8 @@ data class Appearance(
     val taskOpacity: Float?,
     val sky: Color,
     val ridge: Color,
-    val sun: Color
+    val sun: Color,
+    val personal: com.jungur1.todobriefing.model.PersonalStyle = com.jungur1.todobriefing.model.PersonalStyle()
 )
 
 internal val classic = Appearance(Backdrop.ORBS, ProgressShape.LINE, 24.dp, 20.dp, 14.dp,
