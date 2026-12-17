@@ -429,7 +429,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateSettings = { transform ->
                                     lifecycleScope.launch {
                                         store.updateSettings(transform)
-                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        syncNow(forceIfDismissed = false, includeExternalSync = false, includeTodoSync = false)
                                     }
                                 },
                                 onRefreshWeather = {
@@ -478,7 +478,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateSettings = { transform ->
                                     lifecycleScope.launch {
                                         store.updateSettings(transform)
-                                        syncNow(forceIfDismissed = false, includeExternalSync = false)
+                                        syncNow(forceIfDismissed = false, includeExternalSync = false, includeTodoSync = false)
                                     }
                                 },
                                 onApplyAndPostNow = {
@@ -669,16 +669,38 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun syncNow(forceIfDismissed: Boolean, includeExternalSync: Boolean = true) {
+    // Main-thread entry points merge bursts into at most one follow-up pass.
+    private var refreshingBriefing = false
+    private var queuedRefresh = false
+    private var queuedForce = false
+    private var queuedExternal = false
+    private var queuedTodos = false
+
+    private fun syncNow(forceIfDismissed: Boolean, includeExternalSync: Boolean = true, includeTodoSync: Boolean = true) {
+        queuedRefresh = true
+        queuedForce = queuedForce || forceIfDismissed
+        queuedExternal = queuedExternal || includeExternalSync
+        queuedTodos = queuedTodos || includeTodoSync
+        if (refreshingBriefing) return
+        refreshingBriefing = true
         lifecycleScope.launch {
-            reloadCalendarEvents()
-            BriefingScheduler.syncAndPost(
-                applicationContext,
-                forceIfDismissed = forceIfDismissed,
-                includeExternalSync = includeExternalSync
-            )
-            lastSyncLabelState = "최근 갱신 ${SimpleDateFormat("HH:mm", Locale.KOREA).format(Date())}"
-            refreshDiagnosticsOnly()
+            try {
+                while (queuedRefresh) {
+                    val force = queuedForce
+                    val external = queuedExternal
+                    val todos = queuedTodos
+                    queuedRefresh = false
+                    queuedForce = false
+                    queuedExternal = false
+                    queuedTodos = false
+                    reloadCalendarEvents()
+                    BriefingScheduler.syncAndPost(applicationContext, force, external, todos)
+                    lastSyncLabelState = "최근 갱신 ${SimpleDateFormat("HH:mm", Locale.KOREA).format(Date())}"
+                    refreshDiagnosticsOnly()
+                }
+            } finally {
+                refreshingBriefing = false
+            }
         }
     }
 
@@ -799,13 +821,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun syncTodoServerNow() {
+        if (briefingSyncUiState.isTodoServerSyncing) return
         lifecycleScope.launch {
             briefingSyncUiState = briefingSyncUiState.copy(isTodoServerSyncing = true)
-            val outcome = BriefingScheduler.syncTodoServer(applicationContext, manual = true)
-            briefingSyncUiState = briefingSyncUiState.copy(isTodoServerSyncing = false)
-            BriefingScheduler.syncAndPost(applicationContext, forceIfDismissed = false, includeExternalSync = false)
+            val outcome = try {
+                BriefingScheduler.syncTodoServer(applicationContext, manual = true)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                TodoServerOutcome.Error("동기화 처리 실패 · ${e.javaClass.simpleName}", retryable = true)
+            } finally {
+                briefingSyncUiState = briefingSyncUiState.copy(isTodoServerSyncing = false)
+            }
+            BriefingScheduler.syncAndPost(applicationContext, includeExternalSync = false, includeTodoSync = false)
             val message = when (outcome) {
-                is TodoServerOutcome.Success -> "투두 서버와 맞췄습니다. 오늘 목록 ${BriefingEngine.todosForDay(outcome.todos, BriefingEngine.formatTodayDateKey()).size}건"
+                is TodoServerOutcome.Success -> if (outcome.failedIds.isEmpty()) "투두 서버 동기화 완료 · 처리 ${outcome.pushed}건"
+                    else "동기화 일부 실패 · ${outcome.failedIds.size}건"
                 is TodoServerOutcome.Error -> outcome.message
                 null -> "투두 서버 연동이 꺼져 있습니다."
             }

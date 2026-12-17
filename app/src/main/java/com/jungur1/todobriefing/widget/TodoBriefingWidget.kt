@@ -269,7 +269,8 @@ class ToggleTodoWidgetAction : ActionCallback {
         val appContext = context.applicationContext
         val store = BriefingStore(appContext)
         store.toggleTodo(todoId)
-        BriefingScheduler.syncAndPost(appContext, forceIfDismissed = false, includeExternalSync = false)
+        BriefingScheduler.enqueueRefresh(appContext, mutation = true)
+        BriefingScheduler.refreshNotifications(appContext, forceIfDismissed = false)
         TodoBriefingWidgetUpdater.updateAll(appContext)
     }
 }

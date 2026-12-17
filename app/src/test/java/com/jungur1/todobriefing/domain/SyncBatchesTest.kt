@@ -33,7 +33,7 @@ class SyncBatchesTest {
             sizes.add(push.size)
             if (accepted.isEmpty()) check(push.upserts.first().id == "0")
             when {
-                push.size > 180 -> TodoServerOutcome.Error("too large", false, 413)
+                push.size > 25 -> TodoServerOutcome.Error("too large", false, 413)
                 interrupt && cursor == 2L -> TodoServerOutcome.Error("disconnect", true)
                 else -> {
                     (push.upserts.map { it.id } + push.deletes + push.doneOnly).forEach { check(accepted.add(it)) }
@@ -47,11 +47,39 @@ class SyncBatchesTest {
             state = start.copy(todos = merged.todos, base = merged.base, cursor = response.meta.cursor,
                 pendingDoneIds = start.pendingDoneIds - push.doneOnly.toSet())
         })
-        check(runSync() is TodoServerOutcome.Error && accepted.size == 350)
+        check(runSync() is TodoServerOutcome.Error && accepted.size == 40)
         interrupt = false
         check(runSync() is TodoServerOutcome.Success)
-        check(sizes.take(2) == listOf(350, 175))
+        check(sizes.take(2) == listOf(40, 20))
         check(accepted.size == 4315 && state.todos == rows)
         check(TodoServerMerge.computePush(rows, state.base, state.tombstoneKeys, state.pendingDoneIds).isEmpty)
+    }
+
+    @Test fun timeoutShrinksWithoutSkippingAnyOf350() = runBlocking {
+        val pending = rows.take(350)
+        var state = TodoServerLocalState(null,null,pending,emptyMap(),emptySet(),emptySet(),today)
+        val sizes = mutableListOf<Int>()
+        val accepted = mutableSetOf<String>()
+        val result = syncBatches({ state }, false, { _, _, push ->
+            sizes.add(push.size)
+            if (push.size > 10) TodoServerOutcome.Error("timeout",true,timedOut=true)
+            else TodoServerOutcome.Success(emptyList(), emptySet(),push.size)
+        }, { start, _, push, _, _, _, _, _, _ ->
+            push.upserts.forEach { check(accepted.add(it.id)) }
+            state=start.copy(base=start.base + push.upserts.associate { it.id to TodoServerMerge.fingerprint(it) })
+        })
+        check(sizes.take(3)==listOf(40,20,10))
+        check(result is TodoServerOutcome.Success && result.pushed==350 && accepted.size==350)
+    }
+
+    @Test fun noRetryStormOnTimeoutOrInvalidToken() = runBlocking {
+        val state=TodoServerLocalState(null,null,rows.take(350),emptyMap(),emptySet(),emptySet(),today)
+        for ((error,expected) in listOf(TodoServerOutcome.Error("timeout",true,timedOut=true) to 3,
+            TodoServerOutcome.Error("auth",false,401) to 1)) {
+            var calls=0
+            val result=syncBatches({state},false,{_,_,_->calls++;error},
+                {_,_,_,_,_,_,_,_,_-> kotlin.error("failed request saved") })
+            check(result is TodoServerOutcome.Error && calls==expected)
+        }
     }
 }

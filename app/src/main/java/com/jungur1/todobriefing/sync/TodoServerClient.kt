@@ -32,7 +32,7 @@ sealed class TodoServerOutcome {
         val meta: SyncMeta = SyncMeta()
     ) : TodoServerOutcome()
 
-    data class Error(val message: String, val retryable: Boolean, val httpCode: Int? = null) : TodoServerOutcome()
+    data class Error(val message: String, val retryable: Boolean, val httpCode: Int? = null, val timedOut: Boolean = false) : TodoServerOutcome()
 }
 
 /**
@@ -173,7 +173,7 @@ object TodoServerClient {
                 requestMethod = "POST"
                 instanceFollowRedirects = false
                 connectTimeout = 8_000
-                readTimeout = 10_000
+                readTimeout = 20_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
@@ -218,7 +218,13 @@ object TodoServerClient {
                 conn.disconnect()
             }
         }.getOrElse { e ->
-            TodoServerOutcome.Error("투두 서버 연결 실패: ${e.javaClass.simpleName}", retryable = true)
+            when (e) {
+                is kotlinx.coroutines.CancellationException -> throw e
+                is java.net.SocketTimeoutException -> TodoServerOutcome.Error(
+                    "투두 서버 응답이 늦어 동기화를 중단했습니다. 다음 동기화 때 이어서 시도합니다.",
+                    retryable = true, timedOut = true)
+                else -> TodoServerOutcome.Error("투두 서버 연결 실패: ${e.javaClass.simpleName}", retryable = true)
+            }
         }
     }
 

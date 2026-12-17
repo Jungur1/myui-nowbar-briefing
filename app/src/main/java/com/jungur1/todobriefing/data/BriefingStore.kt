@@ -674,6 +674,7 @@ class BriefingStore(private val context: Context) {
         sent: com.jungur1.todobriefing.domain.TodoServerMerge.Push,
         meta: com.jungur1.todobriefing.sync.SyncMeta, scope: String,
         statusMessage: String,
+        completedSync: Boolean = true, failedSync: Boolean = false,
         nowMillis: Long = System.currentTimeMillis()
     ) {
         context.briefingDataStore.edit { prefs ->
@@ -697,9 +698,9 @@ class BriefingStore(private val context: Context) {
             pending.removeAll(sent.doneOnly.toSet() - failedIds)
             prefs[Keys.TODO_SERVER_PENDING_DONE_JSON] = encodeStringSet(pending)
             syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), merged.todos)
-            prefs[Keys.LAST_TODO_SERVER_SYNC_AT] = nowMillis
+            if (completedSync) prefs[Keys.LAST_TODO_SERVER_SYNC_AT] = nowMillis
             prefs[Keys.LAST_TODO_SERVER_SYNC_STATUS] = statusMessage
-            prefs[Keys.LAST_TODO_SERVER_SYNC_FAILED] = false
+            prefs[Keys.LAST_TODO_SERVER_SYNC_FAILED] = failedSync
         }
     }
 

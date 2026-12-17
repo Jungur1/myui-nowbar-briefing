@@ -15,7 +15,10 @@ internal suspend fun syncBatches(
     save: suspend (TodoServerLocalState, String, Push, TodoServerOutcome.Success, Set<String>,
                    Int, Int, Set<String>, Boolean) -> Unit
 ): TodoServerOutcome = withContext(Dispatchers.Default) {
-    var limit = 350
+    // D1 reads and writes each item serially. Bound per-request work and retain
+    // the reduced size for the rest of this sync, including after a successful retry.
+    var limit = 40
+    var timeoutRetries = 0
     val attempted = mutableSetOf<String>()
     val failures = mutableSetOf<String>()
     var pushed = 0
@@ -42,7 +45,14 @@ internal suspend fun syncBatches(
                     limit = batch.size / 2
                     continue
                 }
-                return@withContext response.copy(message = response.message + " (올림 시도 " + batch.size + "건)")
+                if ((response.timedOut || response.httpCode == 504) && batch.size > 5 && timeoutRetries < 2) {
+                    limit = maxOf(5, batch.size / 2)
+                    timeoutRetries++
+                    kotlinx.coroutines.delay(400L * timeoutRetries)
+                    continue
+                }
+                val progress = if (batch.size == 0) "" else " (이전 묶음 처리 ${pushed}건 · 이번 요청 ${batch.size}건)"
+                return@withContext response.copy(message = response.message + progress)
             }
             is TodoServerOutcome.Success -> {
                 attempted.addAll(upserts.map { it.id })

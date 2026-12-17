@@ -26,7 +26,8 @@ class BriefingBootReceiver : BroadcastReceiver() {
             try {
                 // 업데이트 직후에는 알림 복구까지 강제 재게시
                 val forceRestore = action == Intent.ACTION_MY_PACKAGE_REPLACED
-                BriefingScheduler.syncAndPost(context.applicationContext, forceIfDismissed = forceRestore)
+                BriefingScheduler.enqueueRefresh(context)
+                if (forceRestore) BriefingScheduler.refreshNotifications(context.applicationContext, true)
             } finally {
                 pendingResult.finish()
             }

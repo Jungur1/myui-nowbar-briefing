@@ -13,7 +13,10 @@ class BriefingRefreshWorker(
 
     override suspend fun doWork(): Result {
         val outcome = runCatching {
-            BriefingScheduler.refreshInBackground(applicationContext)
+            if (inputData.getBoolean("todoOnly", false)) {
+                BriefingScheduler.syncAndPost(applicationContext, includeExternalSync = false)
+                null
+            } else BriefingScheduler.refreshInBackground(applicationContext)
         }.getOrElse {
             return retryOrGiveUp()
         }

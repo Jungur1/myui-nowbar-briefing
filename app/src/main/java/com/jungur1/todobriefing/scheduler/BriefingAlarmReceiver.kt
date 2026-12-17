@@ -21,10 +21,12 @@ class BriefingAlarmReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                BriefingScheduler.enqueueRefresh(context)
                 if (reason == REASON_MORNING_BRIEFING) {
                     BriefingScheduler.triggerMorningBriefingAlarm(context.applicationContext)
                 } else {
-                    BriefingScheduler.syncAndPost(context.applicationContext, forceIfDismissed = false)
+                    com.jungur1.todobriefing.data.BriefingStore(context.applicationContext).ensureInitializedAndRollover()
+                    BriefingScheduler.refreshNotifications(context.applicationContext)
                 }
             } finally {
                 pendingResult.finish()

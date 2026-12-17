@@ -37,7 +37,8 @@ class BriefingActionReceiver : BroadcastReceiver() {
                         } else {
                             store.completeNextIncompleteTodo()
                         }
-                        BriefingScheduler.syncAndPost(appContext, forceIfDismissed = true, includeExternalSync = false)
+                        BriefingScheduler.enqueueRefresh(appContext, mutation = true)
+                        BriefingScheduler.refreshNotifications(appContext, forceIfDismissed = true)
                         completed?.let { LiveBriefingNotifier.postUndoComplete(appContext, it) }
                     }
                     ACTION_UNDO_COMPLETE -> {
@@ -45,7 +46,8 @@ class BriefingActionReceiver : BroadcastReceiver() {
                         LiveBriefingNotifier.cancelUndoComplete(appContext)
                         if (!todoId.isNullOrBlank()) {
                             store.setTodoDone(todoId, false)
-                            BriefingScheduler.syncAndPost(appContext, forceIfDismissed = true, includeExternalSync = false)
+                            BriefingScheduler.enqueueRefresh(appContext, mutation = true)
+                            BriefingScheduler.refreshNotifications(appContext, forceIfDismissed = true)
                         }
                     }
                     ACTION_NOTIFICATION_DISMISSED -> {

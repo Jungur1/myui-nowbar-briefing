@@ -31,6 +31,7 @@ import com.jungur1.todobriefing.sync.TodoServerClient
 import com.jungur1.todobriefing.sync.TodoServerOutcome
 import com.jungur1.todobriefing.domain.TodoServerMerge
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import com.jungur1.todobriefing.widget.TodoBriefingWidgetUpdater
 import java.util.Calendar
@@ -48,6 +49,17 @@ object BriefingScheduler {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return false
         return alarmManager.canScheduleExactAlarms()
+    }
+
+    // Never keep a broadcast pending across HTTP calls or the server sync mutex.
+    fun enqueueRefresh(context: Context, mutation: Boolean = false) {
+        val request = androidx.work.OneTimeWorkRequestBuilder<BriefingRefreshWorker>()
+            .setInputData(androidx.work.workDataOf("todoOnly" to mutation))
+            .build()
+        val policy = if (mutation) androidx.work.ExistingWorkPolicy.APPEND_OR_REPLACE
+            else androidx.work.ExistingWorkPolicy.KEEP
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
+            if (mutation) "briefing_action_refresh" else "briefing_alarm_refresh", policy, request)
     }
 
     fun schedulePeriodicRefresh(context: Context, minutes:Int=15) {
@@ -215,14 +227,12 @@ object BriefingScheduler {
     suspend fun triggerMorningBriefingAlarm(context: Context): Boolean {
         val appContext = context.applicationContext
         val nowMillis = System.currentTimeMillis()
-        syncAndPost(appContext, forceIfDismissed = true, includeExternalSync = true)
-
         val store = BriefingStore(appContext)
-        val state = store.getState()
+        val state = store.ensureInitializedAndRollover(nowMillis)
         val settings = state.settings
         val calendarEvents = CalendarRepository.loadTodayEvents(appContext, nowMillis)
         val events = BriefingEngine.mergeEvents(calendarEvents, state.syncedSnapshot.events)
-        val weather = refreshWeatherIfNeeded(appContext, force = false, nowMillis = nowMillis)
+        val weather = state.syncedSnapshot.weather ?: state.cachedWeather
 
         // 내일 같은 시각의 아침 알람을 다시 예약한다.
         scheduleMorningAlarm(appContext, settings, nowMillis + 60_000L)
@@ -328,15 +338,15 @@ object BriefingScheduler {
     suspend fun syncTodoServer(context: Context, manual: Boolean = false, selected: String? = null, month: String? = null): TodoServerOutcome? {
         val appContext = context.applicationContext
         val store = BriefingStore(appContext)
-        val settings = store.getState().settings
-        if (settings.offline || !settings.todoServerEnabled) return null
-        val token = BriefingSyncSecretStore(appContext).getTodoServerToken()
-        if (settings.todoServerUrl.isBlank() || token.isBlank()) {
-            val error = TodoServerOutcome.Error("투두 서버 주소와 토큰을 입력해 주세요.", retryable = false)
-            if (manual) store.recordTodoServerStatus(error.message, failed = true)
-            return error
-        }
         return todoServerMutex.withLock {
+            val settings = store.getState().settings
+            if (settings.offline || !settings.todoServerEnabled) return null
+            val token = BriefingSyncSecretStore(appContext).getTodoServerToken()
+            if (settings.todoServerUrl.isBlank() || token.isBlank()) {
+                val error = TodoServerOutcome.Error("투두 서버 주소와 토큰을 입력해 주세요.", retryable = false)
+                if (manual) store.recordTodoServerStatus(error.message, failed = true)
+                return error
+            }
             val outcome = syncBatches(store::readTodoServerLocalState, selected != null,
                 send = { start, today, push ->
                     val scope = settings.todoServerUrl + "|" + today
@@ -347,7 +357,7 @@ object BriefingScheduler {
                 save = { start, scopeDay, push, outcome, protectedIds, pushed, received, failures, last ->
                     val today = scopeDay
                     val scope = settings.todoServerUrl + "|" + today
-                    val journalNote = if (!last) "" else runCatching {
+                    val journalNote = if (!last || selected != null) "" else runCatching {
                         com.jungur1.todobriefing.sync.syncJournal(appContext, settings.todoServerUrl, token)
                     }.getOrElse { " · 일기 동기화 대기" }
                     val failedNote = journalNote + if (failures.isEmpty()) "" else " · 못 올린 항목 ${failures.size}건"
@@ -360,7 +370,11 @@ object BriefingScheduler {
                         },
                         failedIds = protectedIds, meta = outcome.meta, scope = scope,
                         sent = push,
-                        statusMessage = "투두 서버 동기화 성공 (올림 ${pushed}건 · 수신 ${received}건$failedNote)"
+                        completedSync = selected == null && last && failures.isEmpty(),
+                        failedSync = last && failures.isNotEmpty(),
+                        statusMessage = if (!last) "투두 서버 동기화 중 · ${pushed}건 처리"
+                            else if (selected != null) "달력 조회 완료 · 수신 ${received}건"
+                            else "투두 서버 동기화 완료 (처리 ${pushed}건 · 수신 ${received}건$failedNote)"
                     )
                 })
             if (outcome is TodoServerOutcome.Error) store.recordTodoServerStatus(outcome.message, failed = true)
@@ -398,8 +412,9 @@ object BriefingScheduler {
     suspend fun syncAndPost(
         context: Context,
         forceIfDismissed: Boolean = false,
-        includeExternalSync: Boolean = true
-    ): PostResult? {
+        includeExternalSync: Boolean = true,
+        includeTodoSync: Boolean = true
+    ): PostResult? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val appContext = context.applicationContext
         val store = BriefingStore(appContext)
         val nowMillis = System.currentTimeMillis()
@@ -409,7 +424,8 @@ object BriefingScheduler {
             runCatching { syncExternalBriefing(appContext, forceManual = false) }
         }
 
-        runCatching { syncTodoServer(appContext) }
+        if (includeTodoSync) runCatching { syncTodoServer(appContext) }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
 
         val state = store.getState()
         val settings = state.settings
@@ -427,7 +443,7 @@ object BriefingScheduler {
         scheduleMorningAlarm(appContext, settings, nowMillis)
         TodoBriefingWidgetUpdater.updateAll(appContext)
 
-        return refreshNotifications(appContext, forceIfDismissed, restore = true)
+        refreshNotifications(appContext, forceIfDismissed, restore = true)
     }
 
     internal val notificationMutex = Mutex()
