@@ -67,6 +67,7 @@ import com.jungur1.todobriefing.ui.SettingsScreen
 import com.jungur1.todobriefing.ui.UpdaterUiState
 import com.jungur1.todobriefing.ui.components.LiquidGlassBackground
 import com.jungur1.todobriefing.ui.theme.TimePalettes
+import com.jungur1.todobriefing.ui.theme.styled
 import com.jungur1.todobriefing.updater.GitHubReleaseUpdater
 import com.jungur1.todobriefing.updater.InstallLaunchOutcome
 import com.jungur1.todobriefing.updater.ReleaseInfo
@@ -209,7 +210,9 @@ class MainActivity : ComponentActivity() {
                 com.jungur1.todobriefing.model.ThemeMode.LIGHT -> false
                 com.jungur1.todobriefing.model.ThemeMode.DARK -> true
             }
-            val palette = remember(timeSlot, forceDark) { TimePalettes.forSlot(timeSlot, forceDark) }
+            val palette = remember(timeSlot, forceDark, stored.settings.visualTheme) {
+                TimePalettes.forSlot(timeSlot, forceDark).styled(stored.settings.visualTheme)
+            }
 
             val powerManager = remember { getSystemService(PowerManager::class.java) }
             val isPowerSaveMode = powerManager?.isPowerSaveMode == true

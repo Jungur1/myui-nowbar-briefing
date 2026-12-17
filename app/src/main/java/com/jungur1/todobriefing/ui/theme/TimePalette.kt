@@ -21,11 +21,13 @@ data class TimeGlassPalette(
     val accentSoft: Color,
     val success: Color,
     val warning: Color,
-    val danger: Color
+    val danger: Color,
+    val appearance: Appearance = classic
 )
 
 object TimePalettes {
 
+    // Preserve the original six base palettes for existing callers.
     fun forSlot(slot: TimeOfDaySlot, forceDark: Boolean? = null): TimeGlassPalette {
         val useDark = forceDark ?: (
             slot == TimeOfDaySlot.DAWN ||

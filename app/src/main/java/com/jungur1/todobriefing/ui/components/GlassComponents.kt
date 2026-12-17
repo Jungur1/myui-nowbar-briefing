@@ -31,6 +31,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import com.jungur1.todobriefing.ui.theme.Backdrop
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,7 +54,9 @@ fun LiquidGlassBackground(
                 )
             )
     ) {
-        if (!reduceTransparency) {
+        if (!reduceTransparency && palette.appearance.backdrop == Backdrop.HILLS) {
+            LandscapeBackground(palette)
+        } else if (!reduceTransparency) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -83,12 +87,18 @@ fun GlassCard(
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
+    cornerRadius: Dp = palette.appearance.cardRadius,
     contentPadding: Dp = 18.dp,
+    task: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val fillColor = if (reduceTransparency) palette.solidFallbackFill else palette.glassFill
+    val opacity = palette.appearance.taskOpacity
+    val fillColor = when {
+        reduceTransparency -> palette.solidFallbackFill
+        task && opacity != null -> palette.solidFallbackFill.copy(alpha = opacity)
+        else -> palette.glassFill
+    }
     val borderBrush = Brush.linearGradient(
         colors = listOf(palette.glassBorderStart, palette.glassBorderEnd)
     )
@@ -98,7 +108,7 @@ fun GlassCard(
         shape = shape,
         color = fillColor,
         border = BorderStroke(1.dp, borderBrush),
-        shadowElevation = if (palette.isDark) 0.dp else 4.dp
+        shadowElevation = if (palette.isDark || task && opacity != null) 0.dp else 4.dp
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -188,5 +198,38 @@ private fun TabPillItem(
             fontSize = 14.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
         )
+    }
+}
+
+@Composable
+private fun LandscapeBackground(palette: TimeGlassPalette) {
+    val scene = palette.appearance
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = minOf(300.dp.toPx(), size.height * .48f)
+        val dark = palette.isDark
+        drawRect(Brush.verticalGradient(
+            listOf(scene.sky.copy(alpha = if (dark) .26f else .50f),
+                scene.sun.copy(alpha = if (dark) .13f else .32f), Color.Transparent),
+            endY = h))
+        val center = Offset(w * .76f, h * .51f)
+        val r = minOf(w * .085f, h * .14f)
+        drawCircle(Brush.radialGradient(listOf(scene.sun.copy(alpha = .36f), Color.Transparent),
+            center, r * 2.3f), r * 2.3f, center)
+        drawCircle(scene.sun.copy(alpha = if (dark) .36f else .9f), r, center)
+        fun hills(y: Float, bend: Float, color: Color) {
+            val path = Path().apply {
+                moveTo(0f, h * y)
+                cubicTo(w * .32f, h * (y + bend), w * .63f, h * (y - bend), w, h * (y + bend * .25f))
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(path, Brush.verticalGradient(listOf(color, Color.Transparent),
+                startY = h * (y - .06f), endY = h))
+        }
+        hills(.58f, .28f, scene.ridge.copy(alpha = .43f))
+        hills(.66f, -.32f, scene.ridge.copy(alpha = .52f))
+        hills(.73f, .24f, palette.bgMid)
     }
 }

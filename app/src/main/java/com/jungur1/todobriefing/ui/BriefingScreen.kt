@@ -126,6 +126,7 @@ import com.jungur1.todobriefing.model.SyncedBriefingSnapshot
 import com.jungur1.todobriefing.model.WeatherInfo
 import com.jungur1.todobriefing.model.WeeklyCompletionDay
 import com.jungur1.todobriefing.ui.components.GlassCard
+import com.jungur1.todobriefing.ui.theme.ProgressShape
 import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -290,7 +291,7 @@ fun BriefingScreen(
         state = if (todoExpanded) todoScroll else homeScroll,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(palette.appearance.gap)
     ) {
         if (todoExpanded) {
             item(key = "today_calendar") {
@@ -498,7 +499,7 @@ fun BriefingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -527,7 +528,18 @@ fun BriefingScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
-                        Row(verticalAlignment = Alignment.Bottom) {
+                        if (palette.appearance.progress == ProgressShape.RING) {
+                            Text(
+                                text = when {
+                                    todos.isEmpty() -> "오늘 할 일"
+                                    remainingCount == 0 -> "모두 완료했어요"
+                                    else -> "오늘 ${remainingCount}개 남았어요"
+                                },
+                                color = palette.textPrimary,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        } else Row(verticalAlignment = Alignment.Bottom) {
                             Text(
                                 text = "$completionPercent%",
                                 color = palette.textPrimary,
@@ -544,12 +556,25 @@ fun BriefingScreen(
                             )
                         }
                     }
-
+                    if (palette.appearance.progress == ProgressShape.RING) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(start = 8.dp)) {
+                            androidx.compose.material3.CircularProgressIndicator(
+                                progress = { animatedProgress },
+                                modifier = Modifier.size(68.dp),
+                                strokeWidth = 5.dp,
+                                color = palette.accent,
+                                trackColor = palette.accentSoft,
+                                strokeCap = StrokeCap.Round
+                            )
+                            Text("$completionPercent%", color = palette.textPrimary,
+                                fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LinearProgressIndicator(
+                if (palette.appearance.progress == ProgressShape.LINE) LinearProgressIndicator(
                     progress = { animatedProgress },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1192,7 +1217,8 @@ private fun LazyListScope.todoSectionItems(
                 GlassCard(
                     palette = palette,
                     reduceTransparency = reduceTransparency,
-                    cornerRadius = if (compact) 16.dp else 20.dp,
+                    task = true,
+                    cornerRadius = if (compact) 16.dp else palette.appearance.taskRadius,
                     contentPadding = if (compact) 9.dp else 12.dp
                 ) {
                     Row(
@@ -1204,7 +1230,7 @@ private fun LazyListScope.todoSectionItems(
                                 onClick = { if (openTodo.value == todo.id) openTodo.value = null else onToggleTodo(todo.id) },
                                 onLongClick = { onLongPressTodo(todo) }
                             ),
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (expanded) androidx.compose.material3.Checkbox(
                             checked = todo.id in marked, onCheckedChange = { mark(todo.id) }, modifier = Modifier.size(28.dp)
@@ -1948,6 +1974,8 @@ private fun TodoSwipeRow(
                 todo.isDone -> Icons.Rounded.RadioButtonUnchecked
                 else -> Icons.Rounded.Check
             }
+            val actionColor = if (deleting) palette.danger else palette.success
+            val actionInk = choiceTextColor(actionColor)
             val action = if (deleting) "삭제" else if (todo.isDone) "완료 취소" else "완료"
             val armed = drag != null && distance >= threshold
             val label = if (armed) "놓으면 $action" else action
@@ -1955,19 +1983,19 @@ private fun TodoSwipeRow(
             Box(Modifier.matchParentSize(), contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart) {
                 Row(
                     Modifier.width(with(density) { distance.toDp() }).padding(horizontal = 4.dp)
-                        .height(44.dp).graphicsLayer {
+                        .height(48.dp).graphicsLayer {
                             alpha = progress
                             scaleY = .55f + .45f * progress
                         }.clip(CircleShape)
-                        .background(if (deleting) palette.danger else palette.success)
+                        .background(actionColor)
                         .clickable(enabled = committing == 0f && drag == null, onClickLabel = label) { commit(x.sign) },
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(icon, label, tint = Color.White, modifier = Modifier.size(20.dp)
+                    Icon(icon, label, tint = actionInk, modifier = Modifier.size(20.dp)
                         .graphicsLayer { scaleX = emphasis; scaleY = emphasis })
                     Spacer(Modifier.width(5.dp))
-                    Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    Text(label, color = actionInk, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.graphicsLayer { alpha = ((progress - .8f) * 5f).coerceIn(0f, 1f) })
                 }

@@ -271,6 +271,7 @@ data class BriefingSettings(
     val morningAlarmMinute: Int = 30,
     val morningAlarmPlaySound: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val visualTheme: VisualTheme = VisualTheme.HORIZON,
     /** 전용 투두 서버(뮤이·요이가 MCP로 같이 쓰는 할 일 저장소) 동기화 */
     val todoServerEnabled: Boolean = false,
     val todoServerUrl: String = "",

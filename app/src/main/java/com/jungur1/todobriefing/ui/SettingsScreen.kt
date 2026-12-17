@@ -383,7 +383,22 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "테마",
+                    text = "화면 스타일",
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.jungur1.todobriefing.model.VisualTheme.entries.forEach { style ->
+                        FilterChip(
+                            selected = settings.visualTheme == style,
+                            onClick = { onUpdateSettings { it.copy(visualTheme = style) } },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "화면 밝기",
                     color = palette.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold

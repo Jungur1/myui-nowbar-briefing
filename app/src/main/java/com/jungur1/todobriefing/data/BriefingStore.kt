@@ -120,6 +120,7 @@ class BriefingStore(private val context: Context) {
         val MORNING_ALARM_HOUR = intPreferencesKey("morning_alarm_hour")
         val MORNING_ALARM_MINUTE = intPreferencesKey("morning_alarm_minute")
         val MORNING_ALARM_PLAY_SOUND = booleanPreferencesKey("morning_alarm_play_sound")
+        val VISUAL_THEME = stringPreferencesKey("visual_theme")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
         val TODO_TOMBSTONES_JSON = stringPreferencesKey("todo_tombstones_json")
@@ -487,6 +488,7 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.COMPACT_TODO_LAYOUT] = next.compactTodoLayout
             prefs[Keys.HOME_SECTION_ORDER] = HomeSection.normalizeOrder(next.homeSectionOrder).joinToString(",") { it.name }
             prefs[Keys.WEATHER_REGION] = next.weatherRegion.name
+            prefs[Keys.VISUAL_THEME] = next.visualTheme.key
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.MORNING_ALARM_ENABLED] = next.morningAlarmEnabled
             prefs[Keys.MORNING_ALARM_HOUR] = next.morningAlarmHour.coerceIn(0, 23)
@@ -705,6 +707,7 @@ class BriefingStore(private val context: Context) {
             morningAlarmHour = (prefs[Keys.MORNING_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             morningAlarmMinute = (prefs[Keys.MORNING_ALARM_MINUTE] ?: 30).coerceIn(0, 59),
             morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true,
+            visualTheme = com.jungur1.todobriefing.model.VisualTheme.restore(prefs[Keys.VISUAL_THEME]),
             themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
             todoServerEnabled = prefs[Keys.TODO_SERVER_ENABLED] ?: false,
             todoServerUrl = prefs[Keys.TODO_SERVER_URL].orEmpty(),
