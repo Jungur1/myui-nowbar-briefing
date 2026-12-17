@@ -13,8 +13,10 @@ data class TaskDetails(
 ) {
     fun duration(now:Long) = elapsed + if(started > 0) (now-started).coerceAtLeast(0) else 0L
     fun matches(day:String):Boolean {
+        if (day == skip || day in skippedDates) return false
+        if (weekdays.isEmpty() && monthDay == 0) return true
         val d = java.time.LocalDate.parse(day)
-        return day != skip && day !in skippedDates && (weekdays.isEmpty() || d.dayOfWeek.value in weekdays) &&
+        return (weekdays.isEmpty() || d.dayOfWeek.value in weekdays) &&
             (monthDay == 0 || monthDay == d.dayOfMonth)
     }
 }
@@ -261,6 +263,7 @@ data class BriefingSettings(
     val showTodayEvents: Boolean = true,
     val showTomorrowEvents: Boolean = true,
     val compactTodoLayout: Boolean = false,
+    val categoryOrder: List<String> = emptyList(),
     val homeSectionOrder: List<HomeSection> = HomeSection.defaultOrder,
     val weatherRegion: WeatherRegion = WeatherRegion.SEOUL,
     val morningAlarmEnabled: Boolean = false,

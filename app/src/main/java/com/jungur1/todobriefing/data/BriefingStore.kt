@@ -1,5 +1,8 @@
 package com.jungur1.todobriefing.data
 
+import com.jungur1.todobriefing.domain.reconcileOrder
+import com.jungur1.todobriefing.domain.readOrder
+import com.jungur1.todobriefing.domain.writeOrder
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -63,6 +66,10 @@ class BriefingStore(private val context: Context) {
                 val before = prefs[Keys.TODOS_JSON]
                 transform(prefs)
                 changed = before != prefs[Keys.TODOS_JSON]
+                if (changed || prefs[Keys.CATEGORY_ORDER] == null) {
+                    val rows = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+                    prefs[Keys.CATEGORY_ORDER] = writeOrder(reconcileOrder(readOrder(prefs[Keys.CATEGORY_ORDER]), todoIndex(rows).categories.keys))
+                }
             }
         }
         if (changed) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
@@ -106,6 +113,7 @@ class BriefingStore(private val context: Context) {
         val SHOW_TODAY_EVENTS = booleanPreferencesKey("show_today_events")
         val SHOW_TOMORROW_EVENTS = booleanPreferencesKey("show_tomorrow_events")
         val COMPACT_TODO_LAYOUT = booleanPreferencesKey("compact_todo_layout")
+        val CATEGORY_ORDER = stringPreferencesKey("category_order")
         val HOME_SECTION_ORDER = stringPreferencesKey("home_section_order")
         val WEATHER_REGION = stringPreferencesKey("weather_region")
         val MORNING_ALARM_ENABLED = booleanPreferencesKey("morning_alarm_enabled")
@@ -439,6 +447,14 @@ class BriefingStore(private val context: Context) {
         prefs[Keys.COMPLETION_HISTORY_JSON] = encodeCompletionHistory(updatedHistory)
     }
 
+    suspend fun saveOrder(names: List<String>, sections: List<com.jungur1.todobriefing.model.HomeSection>) {
+        context.briefingDataStore.edit { prefs ->
+            val rows = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
+            prefs[Keys.CATEGORY_ORDER] = writeOrder(reconcileOrder(names, todoIndex(rows).categories.keys))
+            prefs[Keys.HOME_SECTION_ORDER] = sections.joinToString(",") { it.name }
+        }
+    }
+
     suspend fun updateSettings(transform: (BriefingSettings) -> BriefingSettings) {
         context.briefingDataStore.edit { prefs ->
             val current = decodeState(prefs).settings
@@ -682,6 +698,7 @@ class BriefingStore(private val context: Context) {
             showTodayEvents = prefs[Keys.SHOW_TODAY_EVENTS] ?: true,
             showTomorrowEvents = prefs[Keys.SHOW_TOMORROW_EVENTS] ?: true,
             compactTodoLayout = prefs[Keys.COMPACT_TODO_LAYOUT] ?: false,
+            categoryOrder = readOrder(prefs[Keys.CATEGORY_ORDER]),
             homeSectionOrder = parsedSectionOrder,
             weatherRegion = weatherRegion,
             morningAlarmEnabled = prefs[Keys.MORNING_ALARM_ENABLED] ?: false,

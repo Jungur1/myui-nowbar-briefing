@@ -114,6 +114,8 @@ import com.jungur1.todobriefing.domain.BriefingEngine
 import com.jungur1.todobriefing.domain.KoreanLineBreak
 import com.jungur1.todobriefing.domain.todoIndex
 import com.jungur1.todobriefing.domain.categoryName
+import com.jungur1.todobriefing.domain.reconcileOrder
+import com.jungur1.todobriefing.domain.orderedRows
 import com.jungur1.todobriefing.model.BriefingSettings
 import com.jungur1.todobriefing.model.BriefingTodo
 import com.jungur1.todobriefing.model.CalendarEvent
@@ -139,6 +141,7 @@ data class QuickCaptureRequest(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BriefingScreen(
+    saveOrder: (List<String>, List<HomeSection>) -> Unit,
     allTodos: List<BriefingTodo>,
     onMoveList: (Set<String>, String?, Int?) -> Unit,
     pendingDone: Map<String, Boolean>, scheduled: List<BriefingTodo>, todos: List<BriefingTodo>,
@@ -268,10 +271,21 @@ fun BriefingScreen(
         BriefingEngine.buildBriefingFreshnessLabel(syncedSnapshot.date, settings.lastBriefingSyncAt, nowMillis)
     }
 
-    val openTodo = remember { mutableStateOf<String?>(null) }
-    androidx.activity.compose.BackHandler(enabled = todoExpanded) { todoExpanded = false }
+    val categories = remember(settings.categoryOrder, allTodos) {
+        reconcileOrder(settings.categoryOrder, index.categories.keys)
+    }
     val homeScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     val todoScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    var arranging by remember { mutableStateOf(false) }
+    if (arranging) {
+        OrderEditor(categories, orderedSections, palette, { arranging = false }) { names, cards ->
+            saveOrder(names, cards)
+            arranging = false
+        }
+        return
+    }
+    val openTodo = remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = todoExpanded) { todoExpanded = false }
     LazyColumn(
         state = if (todoExpanded) todoScroll else homeScroll,
         modifier = Modifier.fillMaxSize(),
@@ -284,10 +298,12 @@ fun BriefingScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
                         TextButton(onClick = { todoExpanded = false }) { Text("‹ 브리핑") }
+                        TextButton(onClick = { arranging = true }) { Text("편집") }
                         DayButton(selected) { selected = it }
                         Text("오늘 $completedCount/${todos.size} · $completionPercent%", color = palette.accent)
                     }
                     TodoMonthGrid(
+                        order = categories,
                         selectedDate = LocalDate.parse(selected), summary = summary,
                         today = LocalDate.parse(todayDateKey),
                         index = index,
@@ -378,6 +394,7 @@ fun BriefingScreen(
                         )
                     }
 
+                    TextButton(onClick = { arranging = true }) { Text("편집", color = palette.accent) }
                     Box {
                         IconButton(
                             onClick = { menuExpanded = true },
@@ -671,7 +688,7 @@ fun BriefingScreen(
                         openTodo = openTodo,
                         selected = selected,
                         marked = marked, mark = { marked = if (it in marked) marked - it else marked + it },
-                        allTodos = allTodos, move = { name, color ->
+                        order = categories, allTodos = allTodos, move = { name, color ->
                             onMoveList(marked, name, color)
                             marked = emptySet()
                         },
@@ -790,7 +807,7 @@ fun BriefingScreen(
 
     editingTodo?.let { target ->
         EditTodoBottomSheet(
-            todo = target, all = allTodos,
+            todo = target, order = categories, all = allTodos,
             onDismiss = { editingTodo = null },
             onSave = { draft ->
                 onEditTodo(draft)
@@ -801,7 +818,7 @@ fun BriefingScreen(
 
     if (showAddSheet) {
         AddTodoBottomSheet(
-            initialIsBulk = addSheetInitialBulk, all = allTodos, day = selected,
+            initialIsBulk = addSheetInitialBulk, order = categories, all = allTodos, day = selected,
             initialText = addSheetInitialText,
             onDismiss = { showAddSheet = false },
             onAddSingle = { title, priority, due, isDailyRoutine, name, color ->
@@ -1063,7 +1080,7 @@ private fun WeeklyCompletionCard(
 
 private fun LazyListScope.todoSectionItems(
     selected: String, marked: Set<String>, mark: (String) -> Unit,
-    allTodos: List<BriefingTodo>, move: (String?, Int?) -> Unit,
+    order: List<String>, allTodos: List<BriefingTodo>, move: (String?, Int?) -> Unit,
     openTodo: androidx.compose.runtime.MutableState<String?>,
     todos: List<BriefingTodo>,
     nowMillis: Long,
@@ -1112,7 +1129,7 @@ private fun LazyListScope.todoSectionItems(
     if (expanded && marked.isNotEmpty()) item {
         GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
             val choice = remember { ListChoice() }
-            ListPicker(allTodos, choice)
+            ListPicker(order, allTodos, choice)
             TextButton(onClick = { move(choice.name, choice.color) }) { Text("선택 ${marked.size}건 목록 이동") }
         }
     }
@@ -1155,8 +1172,10 @@ private fun LazyListScope.todoSectionItems(
             }
         }
 
-        val sortedTodos = todos.sortedBy { it.isDone }
-        val visibleTodos = if (expanded) sortedTodos else sortedTodos.take(5)
+        val sortedTodos = orderedRows(todos, order)
+        val visibleTodos = if (expanded) sortedTodos else sortedTodos.asSequence().filterNot { it.isDone }.take(5).toList().let { open ->
+            if (open.size == 5) open else orderedRows(open + sortedTodos.asSequence().filter { it.isDone }.take(5 - open.size).toList(), order)
+        }
         val groups = if (expanded) visibleTodos.groupBy {
             it.categoryName
         } else mapOf("" to visibleTodos)
@@ -1620,7 +1639,7 @@ private fun EventsSectionCard(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AddTodoBottomSheet(all: List<BriefingTodo>, day: String,
+private fun AddTodoBottomSheet(order: List<String>, all: List<BriefingTodo>, day: String,
     initialIsBulk: Boolean = false,
     initialText: String = "",
     onDismiss: () -> Unit,
@@ -1653,7 +1672,7 @@ private fun AddTodoBottomSheet(all: List<BriefingTodo>, day: String,
             Spacer(modifier = Modifier.height(10.dp))
 
             val choice = remember { ListChoice() }
-            ListPicker(all, choice)
+            ListPicker(order, all, choice)
             TabRow(selectedTabIndex = modeTab) {
                 Tab(selected = modeTab == 0, onClick = { modeTab = 0 }, text = { Text("한 건 추가") })
                 Tab(selected = modeTab == 1, onClick = { modeTab = 1 }, text = { Text("텍스트 붙여넣기") })
@@ -1776,7 +1795,7 @@ private fun AddTodoBottomSheet(all: List<BriefingTodo>, day: String,
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EditTodoBottomSheet(all: List<BriefingTodo>,
+private fun EditTodoBottomSheet(order: List<String>, all: List<BriefingTodo>,
     todo: BriefingTodo,
     onDismiss: () -> Unit,
     onSave: (BriefingTodo) -> Unit
@@ -1797,7 +1816,7 @@ private fun EditTodoBottomSheet(all: List<BriefingTodo>,
                 DayButton(day) { draft = draft.copy(date = it) }
                 TextButton(onClick = { draft = draft.copy(date = maxOf(LocalDate.now(), LocalDate.parse(day)).plusDays(1).toString()) }) { Text("하루 미루기") }
             }
-            ListPicker(all, choice)
+            ListPicker(order, all, choice)
             Text(
                 text = "할 일 편집",
                 fontSize = 18.sp,
@@ -1971,8 +1990,8 @@ private class ListChoice(initial: String = "", tint: Int? = null) {
 }
 
 @Composable
-private fun ListPicker(all: List<BriefingTodo>, choice: ListChoice) {
-    val names = all.mapNotNull { it.listName }.distinct().sorted()
+private fun ListPicker(order: List<String>, all: List<BriefingTodo>, choice: ListChoice) {
+    val names = remember(order, all) { all.mapNotNullTo(hashSetOf()) { it.listName }.let { live -> order.filter { it in live } } }
     fun select(s: String) {
         choice.text = s.take(40)
         choice.picked = all.firstOrNull { it.listName == choice.name }?.listColor

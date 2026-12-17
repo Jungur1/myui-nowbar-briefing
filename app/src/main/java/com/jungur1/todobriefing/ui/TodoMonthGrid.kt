@@ -44,6 +44,7 @@ import java.time.YearMonth
 
 @Composable
 internal fun TodoMonthGrid(
+    order: List<String>,
     selectedDate: LocalDate,
     summary: org.json.JSONObject?,
     today: LocalDate,
@@ -52,8 +53,9 @@ internal fun TodoMonthGrid(
     onSelect: (LocalDate) -> Unit
 ) {
     val month = YearMonth.from(selectedDate)
-    val localDays = remember(month, today, index) { todoMonth(month, today, index) }
-    val days = remember(localDays, summary) {
+    val rank = remember(order) { order.withIndex().associate { it.value to it.index } }
+    val localDays = remember(month, today, index, rank) { todoMonth(month, today, index, rank) }
+    val days = remember(localDays, summary, rank) {
         localDays.map { local ->
             val key = local.date.toString()
             if (summary == null ||
@@ -64,7 +66,7 @@ internal fun TodoMonthGrid(
                 val counts = groups?.keys()?.asSequence()?.associateWith {
                     groups.getJSONObject(it).getInt("total")
                 }.orEmpty()
-                local.copy(remaining = day?.optInt("remaining") ?: 0, categories = counts)
+                local.copy(remaining = day?.optInt("remaining") ?: 0, categories = com.jungur1.todobriefing.domain.orderedCounts(counts, rank))
             }
         }
     }

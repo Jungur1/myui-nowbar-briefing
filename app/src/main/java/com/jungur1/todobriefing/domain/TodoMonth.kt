@@ -85,7 +85,15 @@ internal class TodoIndex(val rows: List<BriefingTodo>) {
     private var scheduledDate = ""
     private var scheduledRows = emptyList<BriefingTodo>()
 
+    // An index belongs to one immutable snapshot. Reuse the last selected date.
+    @Volatile private var lastDay: Triple<String, String, List<BriefingTodo>>? = null
+
     fun day(key: String, today: String): List<BriefingTodo> {
+        lastDay?.let { if (it.first == key && it.second == today) return it.third }
+        return collectDay(key, today).also { lastDay = Triple(key, today, it) }
+    }
+
+    private fun collectDay(key: String, today: String): List<BriefingTodo> {
         val regular = days[key].orEmpty()
         val result = ArrayList<BriefingTodo>(regular.size)
         var pos = 0
@@ -98,15 +106,26 @@ internal class TodoIndex(val rows: List<BriefingTodo>) {
         while (pos < regular.size) result.add(regular[pos++].value)
         return result
     }
+    fun summary(date: LocalDate, today: LocalDate, rank: Map<String, Int>): TodoCalendarDay {
+        val key = date.toString()
+        val counts = linkedMapOf<String, Int>()
+        var remaining = 0
+        fun count(item: BriefingTodo, done: Boolean) {
+            if (!done) remaining++
+            val name = item.categoryName
+            counts[name] = (counts[name] ?: 0) + 1
+        }
+        for (entry in days[key].orEmpty()) count(entry.value, entry.value.isDone)
+        for ((start, entry) in routines) {
+            val item = entry.value
+            if (start <= key && item.details.matches(key)) {
+                count(item, if (date == today) item.isDone else key in item.details.completedDates)
+            }
+        }
+        return TodoCalendarDay(date, today, remaining, orderedCounts(counts, rank))
+    }
 }
 
-internal fun todoMonth(month: YearMonth, today: LocalDate, index: TodoIndex): List<TodoCalendarDay> = (1..month.lengthOfMonth()).map { day ->
-    val date = month.atDay(day)
-    val items = index.day(date.toString(), today.toString())
-    TodoCalendarDay(
-        date = date,
-        today = today,
-        remaining = items.count { !it.isDone },
-        categories = items.groupingBy { it.categoryName }.eachCount().toSortedMap()
-    )
-}
+internal fun todoMonth(
+    month: YearMonth, today: LocalDate, index: TodoIndex, rank: Map<String, Int> = emptyMap()
+): List<TodoCalendarDay> = (1..month.lengthOfMonth()).map { index.summary(month.atDay(it), today, rank) }

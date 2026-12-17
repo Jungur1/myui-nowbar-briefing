@@ -255,6 +255,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             AppScreen.BRIEFING -> BriefingScreen(
+                                saveOrder = { names, cards -> lifecycleScope.launch { store.saveOrder(names, cards) } },
                                 pendingDone = pending.mapValues { it.value.second },
                                 todos = stored.todos, scheduled = stored.scheduled, allTodos = stored.allTodos,
                                 onMoveList = { ids, name, color -> lifecycleScope.launch {
