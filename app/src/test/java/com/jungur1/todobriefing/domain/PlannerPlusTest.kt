@@ -56,4 +56,13 @@ class PlannerPlusTest {
         assertFalse(received.details.matches("2028-02-08"))
         assertTrue(received.details.matches("2028-02-15"))
     }
+    @Test fun brokenRuleDoesNotDropOtherTodos() {
+        val good=BriefingTodo("a","장보기",date=start.toString())
+        val bad=BriefingTodo("b","루틴",date=start.toString(),isDailyRoutine=true)
+        val arr=org.json.JSONArray(com.jungur1.todobriefing.data.encodeTodos(listOf(good,bad)))
+        arr.getJSONObject(1).put("rule",org.json.JSONObject().put("kind","DAILY").put("start","x"))
+        val rows=com.jungur1.todobriefing.data.decodeTodos(arr.toString())
+        assertEquals(listOf("a","b"),rows.map { it.id })
+        assertNull(rows[1].details.rule)
+    }
 }
