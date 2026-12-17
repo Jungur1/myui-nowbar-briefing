@@ -11,8 +11,8 @@ android {
         applicationId = "com.jungur1.todobriefing"
         minSdk = 35
         targetSdk = 36
-        versionCode = 56
-        versionName = "1.9.1"
+        versionCode = 57
+        versionName = "1.9.2"
     }
 
     buildFeatures {
