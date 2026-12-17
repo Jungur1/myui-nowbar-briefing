@@ -30,7 +30,7 @@ sealed class TodoServerOutcome {
         val meta: SyncMeta = SyncMeta()
     ) : TodoServerOutcome()
 
-    data class Error(val message: String, val retryable: Boolean) : TodoServerOutcome()
+    data class Error(val message: String, val retryable: Boolean, val httpCode: Int? = null) : TodoServerOutcome()
 }
 
 /**
@@ -191,7 +191,7 @@ object TodoServerClient {
                     code == 401 || code == 403 ->
                         return@runCatching TodoServerOutcome.Error("투두 서버 인증 실패($code): 토큰을 확인해 주세요.", retryable = false)
                     code !in 200..299 ->
-                        return@runCatching TodoServerOutcome.Error("투두 서버 응답 오류($code)", retryable = code >= 500)
+                        return@runCatching TodoServerOutcome.Error("투두 서버 응답 오류($code)", retryable = code >= 500, httpCode = code)
                 }
                 val meta = SyncMeta()
                 val (todos, failed, calendar) = try {

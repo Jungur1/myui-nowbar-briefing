@@ -127,11 +127,11 @@ class BriefingStore(private val context: Context) {
         val today = BriefingEngine.formatTodayDateKey(nowMillis)
         context.briefingDataStore.edit { prefs ->
             val oldBase = decodeStringMap(prefs[Keys.TODO_SERVER_BASE_JSON].orEmpty())
-            if (oldBase.values.any { it.count { c -> c == '\u0001' } == 4 }) {
+            if (oldBase.values.any { it.count { c -> c == '\u0001' } in setOf(4, 6, 7) }) {
                 val upgraded = oldBase.toMutableMap()
                 for (todo in decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())) {
-                    val fp = com.jungur1.todobriefing.domain.TodoServerMerge.fingerprint(todo.copy(details = TaskDetails()))
-                    if (oldBase[todo.id] == fp.split('\u0001').take(5).joinToString("\u0001")) upgraded[todo.id] = fp
+                    com.jungur1.todobriefing.domain.TodoServerMerge.upgradedFingerprint(todo, oldBase[todo.id])
+                        ?.let { upgraded[todo.id] = it }
                 }
                 prefs[Keys.TODO_SERVER_BASE_JSON] = encodeStringMap(upgraded)
             }
@@ -555,7 +555,7 @@ class BriefingStore(private val context: Context) {
         start: TodoServerLocalState,
         serverTodos: List<BriefingTodo>,
         failedIds: Set<String>,
-        sentPendingDone: Set<String>,
+        sent: com.jungur1.todobriefing.domain.TodoServerMerge.Push,
         meta: com.jungur1.todobriefing.sync.SyncMeta, scope: String,
         statusMessage: String,
         nowMillis: Long = System.currentTimeMillis()
@@ -566,10 +566,10 @@ class BriefingStore(private val context: Context) {
             val merged = com.jungur1.todobriefing.domain.TodoServerMerge.merge(
                 start = start.todos,
                 now = nowTodos,
-                server = serverTodos,
+                server = serverTodos.filterNot { it.id in start.pendingDoneIds && (it.id !in sent.doneOnly || it.id in failedIds) },
                 baseOld = start.base,
                 tombstoneKeys = tombstones.keys,
-                failedIds = failedIds, deletedIds = meta.deleted
+                failedIds = failedIds, deletedIds = meta.deleted, sent = sent
             )
             meta.cursor?.let {
                 prefs[Keys.SYNC_CURSOR] = it
@@ -578,7 +578,7 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.TODOS_JSON] = encodeTodos(merged.todos)
             prefs[Keys.TODO_SERVER_BASE_JSON] = encodeStringMap(merged.base)
             val pending = decodeStringSet(prefs[Keys.TODO_SERVER_PENDING_DONE_JSON].orEmpty())
-            pending.removeAll(sentPendingDone) // 완료 알림은 한 번만 시도한다(서버에 없는 항목이면 그냥 버림)
+            pending.removeAll(sent.doneOnly.toSet() - failedIds)
             prefs[Keys.TODO_SERVER_PENDING_DONE_JSON] = encodeStringSet(pending)
             syncTodayHistoryInPrefs(prefs, BriefingEngine.formatTodayDateKey(nowMillis), merged.todos)
             prefs[Keys.LAST_TODO_SERVER_SYNC_AT] = nowMillis

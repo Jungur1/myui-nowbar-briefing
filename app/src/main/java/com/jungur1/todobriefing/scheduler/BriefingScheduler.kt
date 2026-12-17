@@ -336,20 +336,20 @@ object BriefingScheduler {
             return error
         }
         return todoServerMutex.withLock {
-            val start = store.readTodoServerLocalState()
-            val pending = TodoServerMerge.computePush(start.todos, start.base, start.tombstoneKeys, start.pendingDoneIds)
-            val today = start.activeDate.ifBlank { BriefingEngine.formatTodayDateKey() }
-            val push = if (selected == null) pending else TodoServerMerge.Push(emptyList(), emptyList(), emptyList())
-            val scope = settings.todoServerUrl + "|" + today
-            val outcome = TodoServerClient.sync(settings.todoServerUrl, token, today, push,
-                start.cursor.takeIf { start.scope?.substringBeforeLast("|") == settings.todoServerUrl && selected == null },
-                start.scope != scope, selected, month)
-            when (outcome) {
-                is TodoServerOutcome.Success -> {
-                    val journalNote = runCatching {
+            val outcome = syncBatches(store::readTodoServerLocalState, selected != null,
+                send = { start, today, push ->
+                    val scope = settings.todoServerUrl + "|" + today
+                    TodoServerClient.sync(settings.todoServerUrl, token, today, push,
+                        start.cursor.takeIf { start.scope?.substringBeforeLast("|") == settings.todoServerUrl && selected == null },
+                        start.scope != scope, selected, month)
+                },
+                save = { start, scopeDay, push, outcome, protectedIds, pushed, received, failures, last ->
+                    val today = scopeDay
+                    val scope = settings.todoServerUrl + "|" + today
+                    val journalNote = if (!last) "" else runCatching {
                         com.jungur1.todobriefing.sync.syncJournal(appContext, settings.todoServerUrl, token)
                     }.getOrElse { " · 일기 동기화 대기" }
-                    val failedNote = journalNote + if (outcome.failedIds.isEmpty()) "" else " · 못 올린 항목 ${outcome.failedIds.size}건"
+                    val failedNote = journalNote + if (failures.isEmpty()) "" else " · 못 올린 항목 ${failures.size}건"
                     store.applyTodoServerResult(
                         start = start,
                         serverTodos = if (outcome.calendar) outcome.todos else {
@@ -357,14 +357,12 @@ object BriefingScheduler {
                             outcome.todos + start.todos.filter { it.id !in ids && it.date != null &&
                                 (it.date > today || (it.isDone && it.date < today)) }
                         },
-                        failedIds = if (selected == null) outcome.failedIds else
-                            outcome.failedIds + pending.upserts.map { it.id }, meta = outcome.meta, scope = scope,
-                        sentPendingDone = push.doneOnly.toSet(),
-                        statusMessage = "투두 서버 동기화 성공 (올림 ${outcome.pushed}건 · 수신 ${outcome.todos.size}건$failedNote)"
+                        failedIds = protectedIds, meta = outcome.meta, scope = scope,
+                        sent = push,
+                        statusMessage = "투두 서버 동기화 성공 (올림 ${pushed}건 · 수신 ${received}건$failedNote)"
                     )
-                }
-                is TodoServerOutcome.Error -> store.recordTodoServerStatus(outcome.message, failed = true)
-            }
+                })
+            if (outcome is TodoServerOutcome.Error) store.recordTodoServerStatus(outcome.message, failed = true)
             if (outcome is TodoServerOutcome.Success) TodoReminderReceiver.schedule(appContext, store.getState().allTodos)
             outcome
         }

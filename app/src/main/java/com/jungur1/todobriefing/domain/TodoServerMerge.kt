@@ -17,6 +17,7 @@ object TodoServerMerge {
         /** 하루가 넘어가며 목록에서 빠진 완료 항목. 서버에 완료로만 알린다. */
         val doneOnly: List<String>
     ) {
+        val size get() = upserts.size + deletes.size + doneOnly.size
         val isEmpty: Boolean get() = upserts.isEmpty() && deletes.isEmpty() && doneOnly.isEmpty()
     }
 
@@ -34,6 +35,23 @@ object TodoServerMerge {
     ).joinToString("\u0001") + if (todo.details == com.jungur1.todobriefing.model.TaskDetails()) "" else
         "\u0001" + todo.details.run { copy(weekdays=weekdays.toSortedSet(), completedDates=completedDates.toSortedSet(), skippedDates=skippedDates.toSortedSet()).toString() }
 
+
+    // Only upgrade when added fields are empty. A populated new field may be a local edit.
+    fun upgradedFingerprint(todo: BriefingTodo, old: String?): String? {
+        if (old == null || todo.details != com.jungur1.todobriefing.model.TaskDetails()) return old
+        val fp = fingerprint(todo)
+        if (fp == old) return old
+        val parts = fp.split('\u0001')
+        if (parts.size != 9) return old
+        val legacy = when (old.count { it == '\u0001' }) {
+            4 -> if (parts[8].isEmpty()) parts.take(5) else null
+            6 -> if (parts[6].isEmpty() && parts[7].isEmpty()) parts.take(6) + parts[8] else null
+            7 -> if (parts[8].isEmpty()) parts.take(8) else null
+            else -> null
+        }
+        return if (legacy?.joinToString("\u0001") == old) fp else old
+    }
+
     fun computePush(
         local: List<BriefingTodo>,
         base: Map<String, String>,
@@ -44,8 +62,7 @@ object TodoServerMerge {
         val upserts = local.filter {
             val old = base[it.id]
             val current = fingerprint(it)
-            // Pull server fields first when upgrading an unchanged legacy record.
-            old != current && !(it.details == com.jungur1.todobriefing.model.TaskDetails() && it.memo == null && old == current.split('\u0001').take(5).joinToString("\u0001"))
+            old != current && upgradedFingerprint(it, old) != current
         }
         val deletes = base.keys.filter { it !in localIds && "id:$it" in tombstoneKeys }
         val doneOnly = pendingDoneIds.filter { it !in localIds && "id:$it" !in tombstoneKeys }
@@ -65,7 +82,8 @@ object TodoServerMerge {
         baseOld: Map<String, String>,
         tombstoneKeys: Set<String>,
         failedIds: Set<String> = emptySet(),
-        deletedIds: Set<String> = emptySet()
+        deletedIds: Set<String> = emptySet(),
+        sent: Push = Push(emptyList(), emptyList(), emptyList())
     ): Result {
         val startById = start.associateBy { it.id }
         val serverById = server.associateBy { it.id }
@@ -73,19 +91,29 @@ object TodoServerMerge {
         val result = mutableListOf<BriefingTodo>()
         val newBase = mutableMapOf<String, String>()
 
+
+        // A scoped response may omit accepted rows. Keep outstanding tombstones across batches.
+        for (id in baseOld.keys) {
+            if ("id:$id" in tombstoneKeys && (id !in sent.deletes || id in failedIds))
+                newBase[id] = baseOld.getValue(id)
+        }
+        for (item in sent.upserts) {
+            if (item.id !in failedIds && item.id !in deletedIds &&
+                (item.id !in serverById || item.id !in nowIds)) newBase[item.id] = fingerprint(item)
+        }
         for (item in now) {
             val before = startById[item.id]
             val changedInFlight = before == null || fingerprint(before) != fingerprint(item)
             if (changedInFlight || item.id in failedIds) {
                 result += item
-                baseOld[item.id]?.let { newBase[item.id] = it }
+                baseOld[item.id]?.let { newBase.putIfAbsent(item.id, it) }
                 continue
             }
             if (item.id in deletedIds) continue
             val remote = serverById[item.id]
             if (remote == null) {
                 result += item
-                baseOld[item.id]?.let { newBase[item.id] = it }
+                baseOld[item.id]?.let { newBase.putIfAbsent(item.id, it) }
                 continue
             }
             result += item.copy(
@@ -99,7 +127,7 @@ object TodoServerMerge {
                 details = if (remote.hasServerDetails) remote.details else item.details,
                 memo = remote.memo, date = remote.date ?: item.date
             )
-            newBase[item.id] = fingerprint(remote)
+            newBase[item.id] = fingerprint(result.last())
         }
         // 요청 중에 앱에서 지운 항목: base를 남겨 다음 동기화 때 삭제를 올린다.
         for (gone in start) {
