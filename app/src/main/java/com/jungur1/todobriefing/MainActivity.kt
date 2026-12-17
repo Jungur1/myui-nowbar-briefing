@@ -248,6 +248,7 @@ class MainActivity : ComponentActivity() {
                     )
                 ) {
                 LiquidGlassBackground(
+                    weather = effectiveWeather.takeIf { stored.settings.showWeather && stored.settings.weatherScene },
                     palette = palette,
                     reduceTransparency = effectiveReduceTransparency
                 ) {

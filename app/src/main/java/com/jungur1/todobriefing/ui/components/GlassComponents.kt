@@ -41,6 +41,7 @@ import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 
 @Composable
 fun LiquidGlassBackground(
+    weather: com.jungur1.todobriefing.model.WeatherInfo? = null,
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
     content: @Composable BoxScope.() -> Unit
@@ -55,7 +56,7 @@ fun LiquidGlassBackground(
             )
     ) {
         if (!reduceTransparency && palette.appearance.backdrop == Backdrop.HILLS) {
-            LandscapeBackground(palette)
+            LandscapeBackground(palette, weather?.conditionText.orEmpty())
         } else if (!reduceTransparency && palette.appearance.backdrop == Backdrop.DOTS) {
             Canvas(Modifier.fillMaxSize()) {
                 val grid = 16.dp.toPx()
@@ -209,7 +210,7 @@ private fun TabPillItem(
 }
 
 @Composable
-private fun LandscapeBackground(palette: TimeGlassPalette) {
+private fun LandscapeBackground(palette: TimeGlassPalette, condition: String) {
     val scene = palette.appearance
     Canvas(Modifier.fillMaxSize()) {
         val w = size.width
@@ -224,6 +225,19 @@ private fun LandscapeBackground(palette: TimeGlassPalette) {
         drawCircle(Brush.radialGradient(listOf(scene.sun.copy(alpha = .36f), Color.Transparent),
             center, r * 2.3f), r * 2.3f, center)
         drawCircle(scene.sun.copy(alpha = if (dark) .36f else .9f), r, center)
+        val snow = "눈" in condition || condition.contains("snow", true)
+        val rain = "비" in condition || "소나기" in condition || condition.contains("rain", true)
+        if (snow || rain || "흐" in condition || "구름" in condition || condition.contains("cloud", true)) {
+            val fog = palette.textPrimary.copy(alpha=.10f)
+            for(i in 0..3) {
+                drawCircle(fog, r * (.7f + (i%2)*.22f), Offset(w*.61f+i*r*.85f,h*.38f))
+            }
+            if (snow || rain) repeat(18) {
+                val pos=Offset(w*(.54f+(it*37%42)/100f), h*(.44f+(it*17%24)/100f))
+                if (snow) drawCircle(palette.textPrimary.copy(alpha=.20f),1.7.dp.toPx(),pos)
+                else drawLine(fog,pos,pos+Offset(-3.dp.toPx(),7.dp.toPx()),1.4.dp.toPx())
+            }
+        }
         fun hills(y: Float, bend: Float, color: Color) {
             val path = Path().apply {
                 moveTo(0f, h * y)

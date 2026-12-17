@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -183,11 +184,13 @@ fun BriefingScreen(
     var addSheetInitialBulk by remember { mutableStateOf(false) }
     var addSheetInitialText by remember { mutableStateOf("") }
     var menuExpanded by remember { mutableStateOf(false) }
-    var todoExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable(settings.bottomTabs) { mutableStateOf(DayTab.HOME) }
+    val todoExpanded = tab == DayTab.CALENDAR
     var editingTodo by remember { mutableStateOf<BriefingTodo?>(null) }
 
     LaunchedEffect(quickCaptureRequest?.id) {
         if (quickCaptureRequest != null) {
+            tab = DayTab.HOME
             addSheetInitialBulk = quickCaptureRequest.isBulk
             addSheetInitialText = quickCaptureRequest.initialText
             showAddSheet = true
@@ -201,7 +204,12 @@ fun BriefingScreen(
     val todayDateKey = remember(nowMillis) {
         BriefingEngine.formatTodayDateKey(nowMillis)
     }
-    var selected by remember(todayDateKey, todoExpanded) { mutableStateOf(todayDateKey) }
+    var selected by androidx.compose.runtime.saveable.rememberSaveable(todayDateKey) { mutableStateOf(todayDateKey) }
+    LaunchedEffect(tab, todayDateKey) { if(tab==DayTab.HOME) selected=todayDateKey }
+    fun switch(dest:DayTab) {
+        if (dest == DayTab.HOME) selected = todayDateKey
+        tab = dest
+    }
     var marked by remember(selected, todoExpanded) { mutableStateOf(setOf<String>()) }
     val context = LocalContext.current
     val visibleMonth = selected.take(7)
@@ -290,22 +298,42 @@ fun BriefingScreen(
         return
     }
     val openTodo = remember { mutableStateOf<String?>(null) }
-    androidx.activity.compose.BackHandler(enabled = todoExpanded) { todoExpanded = false }
+    val logScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    androidx.activity.compose.BackHandler(enabled = tab != DayTab.HOME) { switch(DayTab.HOME) }
+    Column(Modifier.fillMaxSize()) {
     LazyColumn(
-        state = if (todoExpanded) todoScroll else homeScroll,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 104.dp),
+        state = when(tab) { DayTab.CALENDAR -> todoScroll; DayTab.HOME -> homeScroll; DayTab.LOG -> logScroll },
+        modifier = Modifier.fillMaxWidth().weight(1f),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = if(settings.bottomTabs) 24.dp else 104.dp),
         verticalArrangement = Arrangement.spacedBy(palette.appearance.gap)
     ) {
-        if (todoExpanded) {
+        if (tab == DayTab.LOG) {
+            item("records_title") {
+                Text("나의 기록", fontSize=28.sp, fontWeight=FontWeight.Bold, color=palette.textPrimary)
+            }
+            item("journal") {
+                GlassCard(palette,reduceTransparency) {
+                    Journal(LocalDate.parse(selected),settings.showPhotos,todos) { selected=it.toString() }
+                    TextButton({switch(DayTab.CALENDAR)}) { Text("이 날짜의 할 일 보기") }
+                }
+            }
+            if(settings.showReports) item("records_stats") {
+                GlassCard(palette,reduceTransparency) {
+                    ReportBars(LocalDate.parse(todayDateKey),todos,completionHistory,palette)
+                }
+            }
+        } else if (todoExpanded) {
             item(key = "today_calendar") {
                 Column {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { todoExpanded = false }) { Text("‹ 브리핑") }
+                        if(!settings.bottomTabs) TextButton(onClick = { switch(DayTab.HOME) }) { Text("‹ 브리핑") }
+                        else TextButton(onClick = { selected=todayDateKey }) { Text("오늘") }
                         TextButton(onClick = { arranging = true }) { Text("편집") }
                         DayButton(selected) { selected = it }
-                        Text("오늘 $completedCount/${todos.size} · $completionPercent%", color = palette.accent)
+                        if(settings.bottomTabs) IconButton(onClick={switch(DayTab.LOG)}) {
+                            Icon(Icons.Rounded.AutoStories, "선택한 날의 일기",tint=palette.accent)
+                        }
                     }
                     TodoMonthGrid(
                         order = categories,
@@ -704,7 +732,7 @@ fun BriefingScreen(
 
         // 4. 사용자 커스터마이징 순서에 따른 홈 섹션 렌더링
         }
-        (if (todoExpanded) listOf(HomeSection.TODOS) else orderedSections).forEach { section ->
+        (if (tab == DayTab.LOG) emptyList() else if (todoExpanded) listOf(HomeSection.TODOS) else orderedSections).forEach { section ->
             when (section) {
                 HomeSection.WEEKLY -> {
                     if (todos.isNotEmpty() || completionHistory.isNotEmpty()) {
@@ -746,7 +774,7 @@ fun BriefingScreen(
                         },
                         nowMillis = nowMillis,
                         expanded = todoExpanded,
-                        onToggleExpanded = { todoExpanded = !todoExpanded },
+                        onToggleExpanded = { switch(if(todoExpanded) DayTab.HOME else DayTab.CALENDAR) },
                         completedCount = completedCount,
                         compact = settings.compactTodoLayout,
                         palette = palette,
@@ -852,6 +880,12 @@ fun BriefingScreen(
         }
     }
 
+    if (settings.bottomTabs) DayNavigation(palette,tab,{openTodo.value=null; switch(it)}) {
+        addSheetInitialBulk=false
+        addSheetInitialText=""
+        showAddSheet=true
+    }
+    }
     editingTodo?.let { target ->
         EditTodoBottomSheet(
             showElapsed=settings.showElapsed, todo = target, order = categories, all = allTodos,

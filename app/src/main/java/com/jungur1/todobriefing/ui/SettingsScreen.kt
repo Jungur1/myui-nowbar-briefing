@@ -415,6 +415,10 @@ fun SettingsScreen(
                 }
 
                 SectionHeader("플래너와 조작", palette)
+                ToggleRow("하단 탭", "오늘·달력·기록을 바로 엽니다. 끄면 기존 모두보기 방식을 사용합니다.",
+                    settings.bottomTabs, palette) { value -> onUpdateSettings { it.copy(bottomTabs=value) } }
+                ToggleRow("풍경에 날씨 표시", "하루 풍경 배경에 기존 날씨 정보로 구름·비·눈을 표시합니다.",
+                    settings.weatherScene, palette) { value -> onUpdateSettings { it.copy(weatherScene=value) } }
                 ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
                     checked = settings.showMilestones, palette = palette,
                     onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })

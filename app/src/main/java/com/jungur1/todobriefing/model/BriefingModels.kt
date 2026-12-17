@@ -273,6 +273,8 @@ data class BriefingSettings(
     val morningAlarmMinute: Int = 30,
     val morningAlarmPlaySound: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val bottomTabs: Boolean = true,
+    val weatherScene: Boolean = true,
     val showMilestones: Boolean = true,
     val widgetMilestone: Boolean = false,
     val showReports: Boolean = true,

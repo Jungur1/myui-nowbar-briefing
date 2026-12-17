@@ -123,6 +123,8 @@ class BriefingStore(private val context: Context) {
         val MORNING_ALARM_HOUR = intPreferencesKey("morning_alarm_hour")
         val MORNING_ALARM_MINUTE = intPreferencesKey("morning_alarm_minute")
         val MORNING_ALARM_PLAY_SOUND = booleanPreferencesKey("morning_alarm_play_sound")
+        val BOTTOM_TABS = booleanPreferencesKey("show_bottom_tabs")
+        val WEATHER_SCENE = booleanPreferencesKey("weather_scene")
         val SHOWMILESTONES = booleanPreferencesKey("planner_showMilestones")
         val WIDGETMILESTONE = booleanPreferencesKey("planner_widgetMilestone")
         val SHOWREPORTS = booleanPreferencesKey("planner_showReports")
@@ -526,6 +528,8 @@ class BriefingStore(private val context: Context) {
             prefs[Keys.COMPACT_TODO_LAYOUT] = next.compactTodoLayout
             prefs[Keys.HOME_SECTION_ORDER] = HomeSection.normalizeOrder(next.homeSectionOrder).joinToString(",") { it.name }
             prefs[Keys.WEATHER_REGION] = next.weatherRegion.name
+            prefs[Keys.BOTTOM_TABS] = next.bottomTabs
+            prefs[Keys.WEATHER_SCENE] = next.weatherScene
             prefs[Keys.SHOWMILESTONES] = next.showMilestones
             prefs[Keys.WIDGETMILESTONE] = next.widgetMilestone
             prefs[Keys.SHOWREPORTS] = next.showReports
@@ -754,6 +758,8 @@ class BriefingStore(private val context: Context) {
             morningAlarmHour = (prefs[Keys.MORNING_ALARM_HOUR] ?: 7).coerceIn(0, 23),
             morningAlarmMinute = (prefs[Keys.MORNING_ALARM_MINUTE] ?: 30).coerceIn(0, 59),
             morningAlarmPlaySound = prefs[Keys.MORNING_ALARM_PLAY_SOUND] ?: true,
+            bottomTabs = prefs[Keys.BOTTOM_TABS] ?: true,
+            weatherScene = prefs[Keys.WEATHER_SCENE] ?: true,
             showMilestones = prefs[Keys.SHOWMILESTONES] ?: true,
             widgetMilestone = prefs[Keys.WIDGETMILESTONE] ?: false,
             showReports = prefs[Keys.SHOWREPORTS] ?: true,

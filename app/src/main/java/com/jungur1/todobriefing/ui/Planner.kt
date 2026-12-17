@@ -127,19 +127,26 @@ internal fun TaskFields(t:BriefingTodo, showElapsed:Boolean, change:(BriefingTod
 @Composable
 internal fun Planner(selected:String, showPhotos:Boolean,scheduled:List<BriefingTodo>,tasks:List<BriefingTodo>,edit:(BriefingTodo)->Unit) {
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal=16.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         TextButton({ open=!open }) { Text("백로그 · 예정 및 반복 ${scheduled.size}  /  일기") }
         if(!open) return@Column
         scheduled.sortedBy { it.date }.forEach { t ->
             TextButton({ edit(t) }) { Text("● ", color = t.tint()); Text((if(t.date=="backlog") "백로그" else t.date.orEmpty())+"  "+summaryTitle(t)) }
         }
+        var day by remember(selected) { mutableStateOf(LocalDate.parse(selected)) }
+        Journal(day,showPhotos,tasks) {day=it}
+    }
+}
+
+@Composable
+internal fun Journal(date:LocalDate,showPhotos:Boolean,tasks:List<BriefingTodo>,change:(LocalDate)->Unit) {
+    Column {
         val context=LocalContext.current
         val prefs=remember { context.getSharedPreferences("journal",0) }
-        var date by remember(selected) { mutableStateOf(LocalDate.parse(selected)) }
         Row {
-            TextButton({ date=date.minusDays(1) }) { Text("이전") }
-            TextButton({ date=today() }) { Text(date.toString()) }
-            TextButton({ date=date.plusDays(1) },enabled=date<today()) { Text("다음") }
+            TextButton({ change(date.minusDays(1)) }) { Text("이전") }
+            DayButton(date.toString()) { change(LocalDate.parse(it)) }
+            TextButton({ change(date.plusDays(1)) }) { Text("다음") }
         }
         key(date) {
             var note by remember { mutableStateOf(prefs.getString("$date","").orEmpty()) }

@@ -52,6 +52,7 @@ internal fun TodoMonthGrid(
     palette: TimeGlassPalette,
     onSelect: (LocalDate) -> Unit
 ) {
+    val notes = writtenDays()
     val month = YearMonth.from(selectedDate)
     val rank = remember(order) { order.withIndex().associate { it.value to it.index } }
     val localDays = remember(month, today, index, rank) { todoMonth(month, today, index, rank) }
@@ -96,14 +97,14 @@ internal fun TodoMonthGrid(
                     val position = week * 7 + column - offset
                     val day = if (position == selectedDate.dayOfMonth - 1) localDays[position] else days.getOrNull(position)
                     if (day == null) Spacer(Modifier.weight(1f))
-                    else DayCell(day, day.date == selectedDate, palette, colors, Modifier.weight(1f)) {
+                    else DayCell(day, day.date == selectedDate, day.date.toString() in notes, palette, colors, Modifier.weight(1f)) {
                         onSelect(day.date)
                     }
                 }
             }
         }
         Text(
-            "✓는 모두 완료, 원은 지난날 전체 할 일의 목록별 비율이에요.\n숫자는 오늘까지 남은 개수, 내일부터 예정 개수예요.",
+            "날짜 옆 점은 일기, ✓는 모두 완료, 원은 지난날 전체 할 일의 목록별 비율이에요.\n숫자는 오늘까지 남은 개수, 내일부터 예정 개수예요.",
             color = palette.textSecondary, fontSize = 12.sp, lineHeight = 17.sp
         )
         val chosen = days[selectedDate.dayOfMonth - 1]
@@ -127,6 +128,7 @@ internal fun TodoMonthGrid(
 private fun DayCell(
     day: TodoCalendarDay,
     isSelected: Boolean,
+    hasNote: Boolean,
     palette: TimeGlassPalette,
     colors: Map<String, Color>,
     modifier: Modifier,
@@ -138,14 +140,14 @@ private fun DayCell(
             .background(if (isSelected) palette.accentSoft else Color.Transparent)
             .clickable(role = Role.Button, onClickLabel = "할 일 보기", onClick = onClick)
             .clearAndSetSemantics {
-                contentDescription = day.description
+                contentDescription = day.description + if(hasNote) ", 일기 있음" else ""
                 selected = isSelected
             }
             .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            day.date.dayOfMonth.toString(), fontSize = 14.sp, lineHeight = 18.sp,
+            day.date.dayOfMonth.toString() + if(hasNote) "·" else "", fontSize = 14.sp, lineHeight = 18.sp,
             color = if (isToday) palette.accent else palette.textPrimary,
             fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal
         )
