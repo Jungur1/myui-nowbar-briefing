@@ -54,7 +54,7 @@ internal fun SubScreenHeader(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "브리핑으로 돌아가기",
+                contentDescription = "뒤로",
                 tint = palette.accent,
                 modifier = Modifier.size(20.dp)
             )

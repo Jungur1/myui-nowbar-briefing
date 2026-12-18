@@ -48,6 +48,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Dashboard
@@ -118,6 +121,8 @@ import com.jungur1.todobriefing.domain.canReschedule
 import com.jungur1.todobriefing.domain.forDate
 import com.jungur1.todobriefing.domain.todoIndex
 import com.jungur1.todobriefing.domain.categoryName
+import com.jungur1.todobriefing.domain.categoryDraft
+import com.jungur1.todobriefing.domain.CategoryDraft
 import com.jungur1.todobriefing.domain.reconcileOrder
 import com.jungur1.todobriefing.domain.orderedRows
 import com.jungur1.todobriefing.model.RowAction
@@ -178,11 +183,13 @@ fun BriefingScreen(
     onShift: (Set<String>,String)->Unit,
     onEditTodo: (BriefingTodo) -> Unit,
     onAddTodo: (String, Boolean, String?, Boolean, String, String?, Int?) -> Unit,
-    onAddBulkTodos: (String, String, String?, Int?) -> Unit,
+    onAddBulkTodos: (String, String, String?, Int?, Boolean, Boolean) -> Unit,
     onCloseOutDay: (Set<String>) -> Unit = {},
     onOpenScreen: (AppScreen) -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
+    var addCategory by remember { mutableStateOf<CategoryDraft?>(null) }
+    var changeCategory by remember { mutableStateOf<String?>(null) }
     var showAddSheet by remember { mutableStateOf(false) }
     var addSheetInitialBulk by remember { mutableStateOf(false) }
     var addSheetInitialText by remember { mutableStateOf("") }
@@ -194,6 +201,7 @@ fun BriefingScreen(
     LaunchedEffect(quickCaptureRequest?.id) {
         if (quickCaptureRequest != null) {
             tab = DayTab.HOME
+            addCategory = null
             addSheetInitialBulk = quickCaptureRequest.isBulk
             addSheetInitialText = quickCaptureRequest.initialText
             showAddSheet = true
@@ -802,7 +810,9 @@ fun BriefingScreen(
                         compact = settings.compactTodoLayout,
                         palette = palette,
                         reduceTransparency = reduceTransparency,
-                        onOpenAddSheet = {
+                        onChangeCategory = { changeCategory = it },
+                        onOpenAddSheet = { category ->
+                            addCategory = category
                             addSheetInitialBulk = false
                             addSheetInitialText = ""
                             showAddSheet = true
@@ -905,6 +915,7 @@ fun BriefingScreen(
 
     }
     if (settings.bottomTabs) DayNavigation(settings.controls,palette,tab,{openTodo.value=null; switch(it)}) {
+        addCategory = null
         addSheetInitialBulk=false
         addSheetInitialText=""
         showAddSheet=true
@@ -921,18 +932,48 @@ fun BriefingScreen(
         )
     }
 
+    changeCategory?.let { id ->
+        val target = allTodos.firstOrNull { it.id == id }
+        if (target == null) {
+            LaunchedEffect(id) { changeCategory = null }
+        } else {
+            val choice = remember(id) { ListChoice(target.listName.orEmpty(), target.listColor) }
+            ModalBottomSheet(onDismissRequest = { changeCategory = null },
+                sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp)) {
+                    Text("카테고리 변경", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(target.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(16.dp))
+                    ListPicker(categories, allTodos, choice)
+                    TextButton({ choice.text = ""; choice.picked = null }) { Text("기본 분류로 되돌리기") }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton({ changeCategory = null }, Modifier.weight(1f)) { Text("취소") }
+                        Button({
+                            onMoveList(setOf(id), choice.name, choice.color)
+                            folded = folded - (choice.name ?: target.copy(listName = null).categoryName)
+                            changeCategory = null
+                        }, Modifier.weight(1f)) { Text("변경") }
+                    }
+                }
+            }
+        }
+    }
+
     if (showAddSheet) {
-        AddTodoBottomSheet(plan=settings.planner,
+        AddTodoBottomSheet(plan=settings.planner, category = addCategory,
             initialIsBulk = addSheetInitialBulk, order = categories, all = allTodos, day = selected,
             initialText = addSheetInitialText,
             onDismiss = { showAddSheet = false },
             onAddSingle = { title, priority, due, isDailyRoutine, name, color ->
                 val parsed=if(settings.planner.quick && !isDailyRoutine) com.jungur1.todobriefing.model.parseQuick(title,LocalDate.parse(selected)) else null
+                folded = folded - (name ?: if (isDailyRoutine) "매일" else if (priority || parsed?.priority == true) "중요" else "할 일")
                 onAddTodo(parsed?.title ?: title, priority || parsed?.priority == true, due ?: parsed?.due, isDailyRoutine, parsed?.date ?: selected, name, color)
                 showAddSheet = false
             },
-            onAddBulk = { bulk, name, color ->
-                onAddBulkTodos(bulk, selected, name, color)
+            onAddBulk = { bulk, name, color, priority, daily ->
+                folded = folded - (name ?: if (daily) "매일" else if (priority) "중요" else "할 일")
+                onAddBulkTodos(bulk, selected, name, color, priority, daily)
                 showAddSheet = false
             }
         )
@@ -1198,7 +1239,8 @@ private fun LazyListScope.todoSectionItems(
     compact: Boolean,
     palette: TimeGlassPalette,
     reduceTransparency: Boolean,
-    onOpenAddSheet: () -> Unit,
+    onChangeCategory: (String) -> Unit,
+    onOpenAddSheet: (CategoryDraft?) -> Unit,
     onToggleTodo: (String) -> Unit,
     onTogglePriority: (String) -> Unit,
     onDeleteTodo: (String) -> Unit,
@@ -1219,7 +1261,7 @@ private fun LazyListScope.todoSectionItems(
                 fontWeight = FontWeight.Bold
             )
             FilledTonalButton(
-                onClick = onOpenAddSheet,
+                onClick = { onOpenAddSheet(null) },
                 shape = CircleShape,
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
             ) {
@@ -1304,10 +1346,24 @@ private fun LazyListScope.todoSectionItems(
         groups.entries.forEachIndexed { index, (name, group) ->
             if (expanded) item(key = "category_$name") {
                 val tint = listTints.getOrNull(settings.planner.colors[name] ?: -1) ?: group.first().tint()
-                Text((if(name in folded) "▸ " else "▾ ")+settings.planner.icons[name].orEmpty()+"$name   ${group.count { it.isDone }}/${group.size}",
-                    color = tint, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { fold(name) }.background(tint.copy(alpha = 0.12f), CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 7.dp))
+                val sample = group.firstOrNull { it.listName == name } ?: group.first()
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { fold(name) }) {
+                        Icon(if (name in folded) Icons.Rounded.ChevronRight else Icons.Rounded.ExpandMore,
+                            if (name in folded) "$name 펼치기" else "$name 접기", tint = palette.textSecondary)
+                    }
+                    Row(Modifier.weight(1f).background(tint.copy(alpha = .12f), CircleShape)
+                        .clickable(onClickLabel = "$name 카테고리에 할 일 추가") { onOpenAddSheet(sample.categoryDraft()) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(settings.planner.icons[name].orEmpty() + name, Modifier.weight(1f),
+                            color = palette.textPrimary, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${group.count { it.isDone }}/${group.size}", color = palette.textSecondary, fontSize = 13.sp)
+                        Spacer(Modifier.width(12.dp))
+                        Icon(Icons.Rounded.Add, "${name}에 추가", tint = palette.textPrimary)
+                    }
+                }
             }
         if(!expanded || name !in folded) items(group, key = { it.id }) { todo ->
             val tomorrow=LocalDate.parse(today).plusDays(1).toString()
@@ -1319,6 +1375,7 @@ private fun LazyListScope.todoSectionItems(
                     RowAction.NONE -> Unit
                     RowAction.CHECK -> onToggleTodo(todo.id)
                     RowAction.EDIT -> onLongPressTodo(todo)
+                    RowAction.CATEGORY -> onChangeCategory(todo.id)
                     RowAction.STAR -> onTogglePriority(todo.id)
                     RowAction.DELETE -> onDeleteTodo(todo.id)
                     RowAction.TOMORROW -> if (canMove) shift(setOf(todo.id),tomorrow) else
@@ -1343,10 +1400,10 @@ private fun LazyListScope.todoSectionItems(
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClickLabel = "완료 전환",
+                                onClickLabel = if (c.tap == RowAction.CHECK) "완료 전환" else c.tap.label,
                                 onLongClickLabel = c.hold.label,
                                 onDoubleClick = if(c.double == RowAction.NONE) null else ({ perform(c.double) }),
-                                onClick = { if (openTodo.value == todo.id) openTodo.value = null else onToggleTodo(todo.id) },
+                                onClick = { if (openTodo.value == todo.id) openTodo.value = null else perform(c.tap) },
                                 onLongClick = if(c.hold == RowAction.NONE) null else ({ perform(c.hold) })
                             ),
                         verticalAlignment = Alignment.CenterVertically
@@ -1362,7 +1419,9 @@ private fun LazyListScope.todoSectionItems(
                             },
                             contentDescription = if (todo.isDone) "완료됨" else "미완료",
                             tint = todo.tint(),
-                            modifier = Modifier.size(if (compact) 21.dp else 24.dp)
+                            modifier = (if (c.tap != RowAction.CHECK) Modifier.size(48.dp)
+                                .clickable(onClickLabel = "완료 전환") { perform(RowAction.CHECK) }.padding(12.dp)
+                                else Modifier.size(if (compact) 21.dp else 24.dp))
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -1455,6 +1514,10 @@ private fun LazyListScope.todoSectionItems(
                                 Icon(Icons.Rounded.MoreVert, contentDescription = "할 일 메뉴", tint = palette.textSecondary)
                             }
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                DropdownMenuItem(
+                                    text = { Text("카테고리 변경") },
+                                    onClick = { menuOpen = false; perform(RowAction.CATEGORY) }
+                                )
                                 if (canMove) DropdownMenuItem(
                                     text={Text("내일로")}, onClick={menuOpen=false;shift(setOf(todo.id),tomorrow)})
                                 DropdownMenuItem(text={Text("삭제")}, onClick={menuOpen=false;onDeleteTodo(todo.id)})
@@ -1791,19 +1854,20 @@ private fun EventsSectionCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs, order: List<String>, all: List<BriefingTodo>, day: String,
+    category: CategoryDraft?,
     initialIsBulk: Boolean = false,
     initialText: String = "",
     onDismiss: () -> Unit,
     onAddSingle: (String, Boolean, String?, Boolean, String?, Int?) -> Unit,
-    onAddBulk: (String, String?, Int?) -> Unit
+    onAddBulk: (String, String?, Int?, Boolean, Boolean) -> Unit
 ) {
     val context = LocalContext.current
     var modeTab by remember(initialIsBulk) { mutableIntStateOf(if (initialIsBulk) 1 else 0) }
     var singleTitle by remember(initialText, initialIsBulk) {
         mutableStateOf(if (!initialIsBulk) initialText else "")
     }
-    var isPriority by remember { mutableStateOf(false) }
-    var isDailyRoutine by remember { mutableStateOf(false) }
+    var isPriority by remember { mutableStateOf(category?.priority == true) }
+    var isDailyRoutine by remember { mutableStateOf(category?.daily == true) }
     var selectedDueTime by remember { mutableStateOf<String?>(null) }
     var bulkText by remember(initialText, initialIsBulk) {
         mutableStateOf(if (initialIsBulk) initialText else "")
@@ -1822,7 +1886,10 @@ private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs,
             )
             Spacer(modifier = Modifier.height(10.dp))
 
-            val choice = remember { ListChoice(plan.defaultList.takeIf { it in order }.orEmpty()) }
+            val choice = remember {
+                val name = if (category == null) plan.defaultList.takeIf { it in order } else category.name
+                ListChoice(name.orEmpty(), category?.color ?: all.firstOrNull { it.listName == name }?.listColor)
+            }
             ListPicker(order, all, choice)
             if (modeTab==0 && plan.templates.isNotEmpty()) Choices(plan.templates,{it==singleTitle}) { singleTitle=it }
             if (modeTab==0 && plan.quick && !isDailyRoutine && singleTitle.isNotBlank()) {
@@ -1926,6 +1993,8 @@ private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs,
                     Text("추가하고 Now Bar 반영")
                 }
             } else {
+                if (isPriority || isDailyRoutine) Text("전체 항목에 적용 · " +
+                    listOfNotNull(if (isPriority) "중요" else null, if (isDailyRoutine) "매일 반복" else null).joinToString(" · "))
                 OutlinedTextField(
                     value = bulkText,
                     onValueChange = { bulkText = it },
@@ -1936,7 +2005,7 @@ private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs,
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
-                    onClick = { onAddBulk(bulkText, choice.name, choice.color) },
+                    onClick = { onAddBulk(bulkText, choice.name, choice.color, isPriority, isDailyRoutine) },
                     enabled = bulkText.isNotBlank(),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -2108,6 +2177,7 @@ private fun TodoSwipeRow(
                 RowAction.TOMORROW -> Icons.Rounded.Schedule
                 RowAction.DATE -> Icons.Rounded.CalendarMonth
                 RowAction.STAR -> Icons.Rounded.Star
+                RowAction.CATEGORY -> Icons.Rounded.FolderOpen
                 RowAction.EDIT -> Icons.Rounded.Edit
                 else -> if(todo.isDone) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.Check
             }
@@ -2161,7 +2231,7 @@ private fun ListPicker(order: List<String>, all: List<BriefingTodo>, choice: Lis
         choice.text = s.take(40)
         choice.picked = all.firstOrNull { it.listName == choice.name }?.listColor
     }
-    OutlinedTextField(choice.text, { select(it) }, label = { Text("목록 이름 · 비우면 기본") }, singleLine = true)
+    OutlinedTextField(choice.text, { select(it) }, label = { Text("카테고리 · 비우면 기본") }, singleLine = true, modifier = Modifier.fillMaxWidth())
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         names.forEach { name -> TextButton(onClick = { select(name) }) { Text(name) } }
     }

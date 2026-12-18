@@ -394,10 +394,10 @@ class MainActivity : ComponentActivity() {
                                         scheduleTodoSync(true)
                                     }
                                 },
-                                onAddBulkTodos = { rawText, day, name, color ->
+                                onAddBulkTodos = { rawText, day, name, color, priority, daily ->
                                     val parsed = BriefingEngine.parseBulkTodos(rawText)
                                     lifecycleScope.launch {
-                                        store.addTodosBulk(parsed, day, name, color)
+                                        store.addTodosBulk(parsed, day, name, color, priority, daily)
                                         scheduleTodoSync(true)
                                     }
                                 },

@@ -117,10 +117,22 @@ fun SettingsScreen(
 
 
     var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingPage?>(null) }
+    var parentPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingPage?>(null) }
+    var advancedStart by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    fun advanced(section: Int) {
+        parentPage = current
+        advancedStart = section + 1
+        current = SettingPage.ADVANCED
+    }
+    fun goBack() {
+        current = parentPage
+        parentPage = null
+        advancedStart = 0
+    }
     SettingsHub(settings, palette, reduceTransparency, current == null, { current = it }, onBack)
     val page = current ?: return
     var confirm by remember(page) { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler { current = null }
+    androidx.activity.compose.BackHandler { goBack() }
     if (confirm) androidx.compose.material3.AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text(page.title + " 기본값 복원") },
@@ -131,14 +143,20 @@ fun SettingsScreen(
         }) { Text("복원") } },
         dismissButton = { TextButton({ confirm = false }) { Text("취소") } }
     )
+    val listState = androidx.compose.runtime.key(page) {
+        androidx.compose.foundation.lazy.rememberLazyListState(
+            initialFirstVisibleItemIndex = if (page == SettingPage.ADVANCED) advancedStart else 0
+        )
+    }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
 
         item {
-            SubScreenHeader(page.title, page.hint, palette) { current = null }
+            SubScreenHeader(page.title, page.hint, palette) { goBack() }
         }
         if (page == SettingPage.ALARM) item {
             val presets = listOf(6 to 30, 7 to 0, 7 to 30, 8 to 0, 8 to 30, 9 to 0)
@@ -549,6 +567,310 @@ fun SettingsScreen(
                     }
 
                     BriefingSyncSourceMode.HTTPS_API -> {
+                        TextButton({ advanced(1) }) { Text("고급 옵션에서 API 주소와 인증 관리") }
+                    }
+
+                    BriefingSyncSourceMode.DOCUMENT_FILE -> {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = if (settings.syncDocumentName.isNotBlank()) {
+                                "선택된 파일: ${settings.syncDocumentName}"
+                            } else {
+                                "선택된 파일이 없습니다. Google Drive 볼트 또는 기기의 .json/.md 브리핑 파일을 선택하세요."
+                            },
+                            color = palette.textPrimary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onPickBriefingDocument,
+                                enabled = !briefingSyncState.isSyncing,
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("Drive / 파일 선택")
+                            }
+                            if (settings.syncDocumentUri.isNotBlank()) {
+                                FilledTonalButton(
+                                    onClick = onSyncBriefingNow,
+                                    enabled = !briefingSyncState.isSyncing,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(if (briefingSyncState.isSyncing) "불러오는 중..." else "지금 다시 불러오기")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (settings.syncSourceMode != BriefingSyncSourceMode.NONE) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    ToggleRow(
+                        title = "${settings.interval}분 주기 자동 브리핑 동기화",
+                        subtitle = "WorkManager 갱신 시 최신 브리핑을 자동으로 받아와 병합합니다. 이미 체크한 할 일은 유지됩니다.",
+                        checked = settings.syncAutoRefresh,
+                        palette = palette,
+                        onCheckedChange = { enabled ->
+                            onUpdateSettings { it.copy(syncAutoRefresh = enabled) }
+                        }
+                    )
+                }
+
+                if (settings.lastBriefingSyncStatus.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // 시각은 마지막 "시도" 기준. 실패면 빨간 글씨와 함께 마지막 성공 시각을 따로 붙인다.
+                    val isError = settings.lastBriefingSyncErrorKind != null
+                    val shownAt = settings.lastBriefingSyncAttemptAt.takeIf { it > 0L }
+                        ?: settings.lastBriefingSyncAt
+                    val fmt = SimpleDateFormat("M/d HH:mm", Locale.KOREA)
+                    val timePrefix = if (shownAt > 0L) "[${fmt.format(Date(shownAt))}] " else ""
+                    val successSuffix = if (isError) {
+                        if (settings.lastBriefingSyncAt > 0L) {
+                            "\n마지막 성공: ${fmt.format(Date(settings.lastBriefingSyncAt))}"
+                        } else {
+                            "\n아직 성공한 동기화가 없습니다."
+                        }
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = "$timePrefix${settings.lastBriefingSyncStatus}$successSuffix",
+                        color = if (isError) palette.danger else palette.textPrimary,
+                        fontSize = 12.sp
+                    )
+                }
+
+            }
+        }
+
+        if (page == SettingPage.CLOUD) item {
+            GlassCard(palette,reduceTransparency) { CloudOptions(settings,palette,onUpdateSettings) }
+        }
+        if (page == SettingPage.SERVER) item {
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "앱 할 일을 개인 투두 서버와 맞춥니다. 뮤이·요이가 MCP로 넣은 할 일이 여기 뜨고, 앱에서 체크·편집·삭제한 내용이 서버에도 반영됩니다. 앱을 열 때와 할 일을 바꿀 때, ${settings.interval}분마다 맞춥니다.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (settings.todoServerEnabled) {
+                    OutlinedButton(
+                        onClick = onSyncTodoServerNow,
+                        enabled = !briefingSyncState.isTodoServerSyncing,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("지금 동기화", fontSize = 12.sp)
+                    }
+                }
+                TextButton({ advanced(0) }) {
+                    Text(if (settings.todoServerEnabled) "고급 옵션에서 연결 관리" else "고급 옵션에서 서버 연결")
+                }
+                if (settings.lastTodoServerSyncStatus.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val fmt = SimpleDateFormat("M/d HH:mm", Locale.KOREA)
+                    val lastOk = if (settings.lastTodoServerSyncAt > 0L) {
+                        "\n마지막 성공: ${fmt.format(Date(settings.lastTodoServerSyncAt))}"
+                    } else {
+                        ""
+                    }
+                    Text(
+                        text = settings.lastTodoServerSyncStatus + lastOk,
+                        color = if (settings.lastTodoServerSyncFailed) palette.danger else palette.textPrimary,
+                        fontSize = 12.sp
+                    )
+                }
+                if (settings.todoServerEnabled) {
+                    androidx.compose.runtime.key(settings.todoServerUrl, briefingSyncState.todoServerTokenPreview) {
+                        TodoBackupControls(settings.todoServerUrl, briefingSyncState.todoServerTokenPreview,
+                            briefingSyncState.isTodoServerSyncing, palette.textPrimary, onSyncTodoServerNow)
+                    }
+                }
+            }
+        }
+
+        if (page == SettingPage.REFRESH) item {
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "• ${settings.interval}분 주기 WorkManager 자동 동기화 + 다음 일정/자정 롤오버 AlarmManager 예약\n" +
+                        "• 재부팅(BOOT_COMPLETED) 및 앱 업데이트(MY_PACKAGE_REPLACED) 후 Now Bar 자동 복구",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = onRequestCalendarPermission,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            if (diagnostics?.hasCalendarPermission == true) "캘린더 연동됨" else "캘린더 권한 허용",
+                            fontSize = 12.sp
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onApplyAndPostNow,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("지금 강제 갱신", fontSize = 12.sp)
+                    }
+                }
+
+            }
+        }
+        if (page == SettingPage.UPDATE) item {
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                val ctx = LocalContext.current
+                StyleOptions("앱 시작 시 새 버전 확인",settings.alerts.updates,
+                    listOf(0 to "수동",1 to "하루",3 to "3일",7 to "매주")) { days ->
+                    onUpdateSettings { it.copy(alerts=it.alerts.copy(updates=days)) }
+                }
+                val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
+                Text(if (store.configured) "GitHub 인증 사용 중" else "익명으로 조회 중", color = palette.textSecondary)
+                TextButton({ advanced(2) }) { Text("고급 옵션에서 GitHub 인증 관리") }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "현재 설치 버전: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onCheckUpdate,
+                        enabled = !updaterState.isChecking,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (updaterState.isChecking) "확인 중..." else "업데이트 확인")
+                    }
+
+                    OutlinedButton(onClick = onOpenReleases) { Text("릴리스 보기") }
+                }
+                Text("버전과 변경 사항만 확인합니다. Play 프로텍트 경고가 뜨면 설치를 중단하세요.",
+                    color = palette.textSecondary, fontSize = 12.sp)
+                if (!updaterState.statusMessage.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = updaterState.statusMessage,
+                        color = palette.textPrimary,
+                        fontSize = 12.sp
+                    )
+                }
+
+                val notes = updaterState.latestRelease?.releaseNotes
+                if (!notes.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = notes.take(300),
+                        color = palette.textSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+        }
+
+        if (page == SettingPage.PERMISSION) item {
+            GlassCard(palette,reduceTransparency) {
+                TextButton(openDiagnostics) { Text("알림·Now Bar·배터리 진단 열기") }
+                TextButton(onTestMorningAlarm) { Text("브리핑 알림 테스트") }
+                TextButton(onRequestCalendarPermission, enabled=diagnostics?.hasCalendarPermission!=true) {
+                    Text(if(diagnostics?.hasCalendarPermission==true) "캘린더 허용됨" else "캘린더 권한 요청")
+                }
+                TextButton(onOpenExactAlarmSettings, enabled=!canScheduleExactAlarms) {
+                    Text(if(canScheduleExactAlarms) "정확한 알람 허용됨" else "정확한 알람 설정")
+                }
+            }
+        }
+        if (page == SettingPage.LOCK) item { GlassCard(palette,reduceTransparency) { LockOptions(palette) } }
+        if (page == SettingPage.ABOUT) item {
+            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.target_statement),
+                    color = palette.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 19.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "투두 서버 연동을 켜면 할 일과 일기 내용이 설정한 서버와 동기화됩니다. 일기에 연결한 사진은 기기에 남습니다.",
+                    color = palette.textSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+
+        if (page == SettingPage.ADVANCED) {
+            item {
+                GlassCard(palette, true, cornerRadius = 24.dp) {
+                    SectionHeader("투두 서버", palette)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = todoServerUrlInput,
+                        onValueChange = { todoServerUrlInput = it },
+                        label = { Text("투두 서버 주소 (https:// 전용)") },
+                        placeholder = { Text("https://todo-mcp.example.workers.dev") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = todoServerTokenInput,
+                        onValueChange = { todoServerTokenInput = it },
+                        label = { Text("앱 토큰 (이 기기 비공개 저장소에만 보관)") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { onSaveTodoServer(todoServerUrlInput.trim(), todoServerTokenInput.trim()) },
+                            enabled = !briefingSyncState.isTodoServerSyncing,
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                when {
+                                    briefingSyncState.isTodoServerSyncing -> "동기화 중..."
+                                    settings.todoServerEnabled -> "저장 및 지금 동기화"
+                                    else -> "연결하고 동기화"
+                                }
+                            )
+                        }
+                        if (settings.todoServerEnabled) {
+                            OutlinedButton(
+                                onClick = {
+                                    todoServerTokenInput = ""
+                                    onDisableTodoServer()
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("연동 끄기", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                GlassCard(palette, true, cornerRadius = 24.dp) {
+                    SectionHeader("브리핑 API", palette)
+                    if (settings.syncSourceMode == BriefingSyncSourceMode.HTTPS_API) {
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
                             value = feedUrlInput,
@@ -646,242 +968,30 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                    }
-
-                    BriefingSyncSourceMode.DOCUMENT_FILE -> {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (settings.syncDocumentName.isNotBlank()) {
-                                "선택된 파일: ${settings.syncDocumentName}"
-                            } else {
-                                "선택된 파일이 없습니다. Google Drive 볼트 또는 기기의 .json/.md 브리핑 파일을 선택하세요."
-                            },
-                            color = palette.textPrimary,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onPickBriefingDocument,
-                                enabled = !briefingSyncState.isSyncing,
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("Drive / 파일 선택")
-                            }
-                            if (settings.syncDocumentUri.isNotBlank()) {
-                                FilledTonalButton(
-                                    onClick = onSyncBriefingNow,
-                                    enabled = !briefingSyncState.isSyncing,
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(if (briefingSyncState.isSyncing) "불러오는 중..." else "지금 다시 불러오기")
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (settings.syncSourceMode != BriefingSyncSourceMode.NONE) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    ToggleRow(
-                        title = "${settings.interval}분 주기 자동 브리핑 동기화",
-                        subtitle = "WorkManager 갱신 시 최신 브리핑을 자동으로 받아와 병합합니다. 이미 체크한 할 일은 유지됩니다.",
-                        checked = settings.syncAutoRefresh,
-                        palette = palette,
-                        onCheckedChange = { enabled ->
-                            onUpdateSettings { it.copy(syncAutoRefresh = enabled) }
-                        }
-                    )
-                }
-
-                if (settings.lastBriefingSyncStatus.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    // 시각은 마지막 "시도" 기준. 실패면 빨간 글씨와 함께 마지막 성공 시각을 따로 붙인다.
-                    val isError = settings.lastBriefingSyncErrorKind != null
-                    val shownAt = settings.lastBriefingSyncAttemptAt.takeIf { it > 0L }
-                        ?: settings.lastBriefingSyncAt
-                    val fmt = SimpleDateFormat("M/d HH:mm", Locale.KOREA)
-                    val timePrefix = if (shownAt > 0L) "[${fmt.format(Date(shownAt))}] " else ""
-                    val successSuffix = if (isError) {
-                        if (settings.lastBriefingSyncAt > 0L) {
-                            "\n마지막 성공: ${fmt.format(Date(settings.lastBriefingSyncAt))}"
-                        } else {
-                            "\n아직 성공한 동기화가 없습니다."
-                        }
                     } else {
-                        ""
+                        Text("뮤이 브리핑에서 HTTPS API를 선택하면 주소와 인증을 설정할 수 있어요.",
+                            color = palette.textSecondary)
+                        TextButton(onClick = { current = SettingPage.FEED; parentPage = null }) { Text("브리핑 연동 선택") }
                     }
-                    Text(
-                        text = "$timePrefix${settings.lastBriefingSyncStatus}$successSuffix",
-                        color = if (isError) palette.danger else palette.textPrimary,
-                        fontSize = 12.sp
-                    )
-                }
-
-                if (settings.lastBriefingSyncAt > 0L) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = onClearSyncedBriefing,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("연동된 브리핑 데이터 초기화", fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-
-        if (page == SettingPage.CLOUD) item {
-            GlassCard(palette,reduceTransparency) { CloudOptions(settings,palette,onUpdateSettings) }
-        }
-        if (page == SettingPage.SERVER) item {
-            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "앱 할 일을 개인 투두 서버와 맞춥니다. 뮤이·요이가 MCP로 넣은 할 일이 여기 뜨고, 앱에서 체크·편집·삭제한 내용이 서버에도 반영됩니다. 앱을 열 때와 할 일을 바꿀 때, ${settings.interval}분마다 맞춥니다.",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                var editServer by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                val advanced = editServer || !settings.todoServerEnabled
-                if (settings.todoServerEnabled) {
-                    TextButton({ editServer = !editServer }) {
-                        Text(if (editServer) "고급 설정 접기" else "고급 설정 · 서버 주소와 인증")
-                    }
-                }
-                if (advanced) {
-                    OutlinedTextField(
-                        value = todoServerUrlInput,
-                        onValueChange = { todoServerUrlInput = it },
-                        label = { Text("투두 서버 주소 (https:// 전용)") },
-                        placeholder = { Text("https://todo-mcp.example.workers.dev") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = todoServerTokenInput,
-                        onValueChange = { todoServerTokenInput = it },
-                        label = { Text("앱 토큰 (이 기기 비공개 저장소에만 보관)") },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (advanced) {
-                        Button(
-                            onClick = { onSaveTodoServer(todoServerUrlInput.trim(), todoServerTokenInput.trim()) },
-                            enabled = !briefingSyncState.isTodoServerSyncing,
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(
-                                when {
-                                    briefingSyncState.isTodoServerSyncing -> "동기화 중..."
-                                    settings.todoServerEnabled -> "저장 및 지금 동기화"
-                                    else -> "연결하고 동기화"
-                                }
-                            )
-                        }
-                }
-                    if (settings.todoServerEnabled) {
+                    if (settings.lastBriefingSyncAt > 0L) {
+                        Spacer(modifier = Modifier.height(6.dp))
                         OutlinedButton(
-                            onClick = onSyncTodoServerNow,
-                            enabled = !briefingSyncState.isTodoServerSyncing,
+                            onClick = onClearSyncedBriefing,
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("지금 동기화", fontSize = 12.sp)
+                            Text("연동된 브리핑 데이터 초기화", fontSize = 12.sp)
                         }
-                    if (advanced) {
-                            OutlinedButton(
-                                onClick = {
-                                    todoServerTokenInput = ""
-                                    onDisableTodoServer()
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("연동 끄기", fontSize = 12.sp)
-                            }
-                }
-                    }
-                }
-                if (settings.lastTodoServerSyncStatus.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    val fmt = SimpleDateFormat("M/d HH:mm", Locale.KOREA)
-                    val lastOk = if (settings.lastTodoServerSyncAt > 0L) {
-                        "\n마지막 성공: ${fmt.format(Date(settings.lastTodoServerSyncAt))}"
-                    } else {
-                        ""
-                    }
-                    Text(
-                        text = settings.lastTodoServerSyncStatus + lastOk,
-                        color = if (settings.lastTodoServerSyncFailed) palette.danger else palette.textPrimary,
-                        fontSize = 12.sp
-                    )
-                }
-                if (settings.todoServerEnabled) {
-                    androidx.compose.runtime.key(settings.todoServerUrl, briefingSyncState.todoServerTokenPreview) {
-                        TodoBackupControls(settings.todoServerUrl, briefingSyncState.todoServerTokenPreview,
-                            briefingSyncState.isTodoServerSyncing, palette.textPrimary, onSyncTodoServerNow)
                     }
                 }
             }
-        }
-
-        if (page == SettingPage.REFRESH) item {
-            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = "• ${settings.interval}분 주기 WorkManager 자동 동기화 + 다음 일정/자정 롤오버 AlarmManager 예약\n" +
-                        "• 재부팅(BOOT_COMPLETED) 및 앱 업데이트(MY_PACKAGE_REPLACED) 후 Now Bar 자동 복구",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(
-                        onClick = onRequestCalendarPermission,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(
-                            if (diagnostics?.hasCalendarPermission == true) "캘린더 연동됨" else "캘린더 권한 허용",
-                            fontSize = 12.sp
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onApplyAndPostNow,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("지금 강제 갱신", fontSize = 12.sp)
-                    }
-                }
-
-            }
-        }
-        if (page == SettingPage.UPDATE) item {
-            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                val ctx = LocalContext.current
-                StyleOptions("앱 시작 시 새 버전 확인",settings.alerts.updates,
-                    listOf(0 to "수동",1 to "하루",3 to "3일",7 to "매주")) { days ->
-                    onUpdateSettings { it.copy(alerts=it.alerts.copy(updates=days)) }
-                }
-                val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
-                var draft by remember { mutableStateOf("") }
-                var message by remember { mutableStateOf(if (store.configured) "토큰 저장됨" else "익명 조회") }
-                var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-                TextButton({ advanced = !advanced }) { Text(if (advanced) "고급 설정 접기" else "고급 설정 · GitHub 인증") }
-                if (advanced) {
+            item {
+                GlassCard(palette, true, cornerRadius = 24.dp) {
+                    SectionHeader("GitHub 인증", palette)
+                    val ctx = LocalContext.current
+                    val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
+                    var draft by remember { mutableStateOf("") }
+                    var message by remember { mutableStateOf(if (store.configured) "토큰 저장됨" else "익명 조회") }
+                    Text("$message · 조회 결과 5분 캐시", color = palette.textSecondary)
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it.trim() }, singleLine = true,
                         label = { Text("GitHub 읽기 전용 토큰 (선택)") },
@@ -900,82 +1010,8 @@ fun SettingsScreen(
                         }) { Text("인증 해제") }
                     }
                 }
-                Text("$message · 조회 결과 5분 캐시", color = palette.textSecondary)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "현재 설치 버전: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onCheckUpdate,
-                        enabled = !updaterState.isChecking,
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (updaterState.isChecking) "확인 중..." else "업데이트 확인")
-                    }
-
-                    OutlinedButton(onClick = onOpenReleases) { Text("릴리스 보기") }
-                }
-                Text("버전과 변경 사항만 확인합니다. Play 프로텍트 경고가 뜨면 설치를 중단하세요.",
-                    color = palette.textSecondary, fontSize = 12.sp)
-                if (!updaterState.statusMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = updaterState.statusMessage,
-                        color = palette.textPrimary,
-                        fontSize = 12.sp
-                    )
-                }
-
-                val notes = updaterState.latestRelease?.releaseNotes
-                if (!notes.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = notes.take(300),
-                        color = palette.textSecondary,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp
-                    )
-                }
             }
         }
-
-        if (page == SettingPage.PERMISSION) item {
-            GlassCard(palette,reduceTransparency) {
-                TextButton(openDiagnostics) { Text("알림·Now Bar·배터리 진단 열기") }
-                TextButton(onTestMorningAlarm) { Text("브리핑 알림 테스트") }
-                TextButton(onRequestCalendarPermission, enabled=diagnostics?.hasCalendarPermission!=true) {
-                    Text(if(diagnostics?.hasCalendarPermission==true) "캘린더 허용됨" else "캘린더 권한 요청")
-                }
-                TextButton(onOpenExactAlarmSettings, enabled=!canScheduleExactAlarms) {
-                    Text(if(canScheduleExactAlarms) "정확한 알람 허용됨" else "정확한 알람 설정")
-                }
-            }
-        }
-        if (page == SettingPage.LOCK) item { GlassCard(palette,reduceTransparency) { LockOptions(palette) } }
-        if (page == SettingPage.ABOUT) item {
-            GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stringResource(R.string.target_statement),
-                    color = palette.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 19.sp
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "투두 서버 연동을 켜면 할 일과 일기 내용이 설정한 서버와 동기화됩니다. 일기에 연결한 사진은 기기에 남습니다.",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp
-                )
-            }
-        }
-
         if (page.defaults(settings) != settings) item {
             TextButton({ confirm = true }) { Text("이 화면의 기본값 복원") }
         }

@@ -85,6 +85,7 @@ internal fun ControlEditor(s: BriefingSettings, p: TimeGlassPalette, home: Boole
             Text(message,Modifier.padding(20.dp),color=p.textPrimary)
         }
     }
+    StyleOptions("한 번 누르기", c.tap, actions.filter { it.first != RowAction.DELETE }) { v -> edit { it.copy(tap=v) } }
     StyleOptions("길게 누르기",c.hold,actions) { v -> edit { it.copy(hold=v) } }
     StyleOptions("두 번 탭",c.double,actions) { v -> edit { it.copy(double=v) } }
     StyleOptions("삭제·이동 되돌리기",c.undo,listOf(4,6,10,15).map { it to "${it}초" }) { v -> edit { it.copy(undo=v) } }

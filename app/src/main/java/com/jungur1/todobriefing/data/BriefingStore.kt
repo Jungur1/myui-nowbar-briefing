@@ -305,7 +305,8 @@ class BriefingStore(private val context: Context) {
         return previous
     }
 
-    suspend fun addTodosBulk(titles: List<String>, day: String? = null, name: String? = null, color: Int? = null) {
+    suspend fun addTodosBulk(titles: List<String>, day: String? = null, name: String? = null, color: Int? = null,
+                             priority: Boolean = false, daily: Boolean = false) {
         if (titles.isEmpty()) return
         val today = BriefingEngine.formatTodayDateKey()
         context.briefingDataStore.edit { prefs ->
@@ -319,7 +320,7 @@ class BriefingStore(private val context: Context) {
                             id = UUID.randomUUID().toString(),
                             title = clean,
                             isDone = false,
-                            isPriority = false,
+                            isPriority = priority, isDailyRoutine = daily,
                             createdAt = now + index,
                             date = day ?: today, listName = name, listColor = color
                         )

@@ -15,6 +15,11 @@ android {
         versionName = "1.9.2"
     }
 
+    if (providers.gradleProperty("uiChecks").isPresent) {
+        testOptions.unitTests.isIncludeAndroidResources = true
+        sourceSets["test"].kotlin.srcDir("src/uiChecks/java")
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -56,6 +61,11 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.1.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
+    if (providers.gradleProperty("uiChecks").isPresent) {
+        testImplementation("org.robolectric:robolectric:4.16.1")
+        testImplementation("androidx.compose.ui:ui-test-junit4:1.8.1")
+        debugImplementation("androidx.compose.ui:ui-test-manifest:1.8.1")
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
