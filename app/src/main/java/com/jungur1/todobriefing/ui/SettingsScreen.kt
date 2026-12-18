@@ -53,6 +53,7 @@ data class UpdaterUiState(
     val isChecking: Boolean = false,
     val statusMessage: String? = null,
     val latestRelease: ReleaseInfo? = null,
+    val downloading: Boolean = false,
 )
 
 data class BriefingSyncUiState(
@@ -95,7 +96,8 @@ fun SettingsScreen(
     onRequestCalendarPermission: () -> Unit,
     onCheckUpdate: () -> Unit,
     onOpenReleases: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onInstallUpdate: () -> Unit = {}
 ) {
     var manualChip by remember(settings.manualChipText) { mutableStateOf(settings.manualChipText) }
     var manualTitle by remember(settings.manualTitle) { mutableStateOf(settings.manualTitle) }
@@ -748,7 +750,7 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = onCheckUpdate,
-                        enabled = !updaterState.isChecking,
+                        enabled = !updaterState.isChecking && !updaterState.downloading,
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Text(if (updaterState.isChecking) "확인 중..." else "업데이트 확인")
@@ -756,7 +758,17 @@ fun SettingsScreen(
 
                     OutlinedButton(onClick = onOpenReleases) { Text("릴리스 보기") }
                 }
-                Text("버전과 변경 사항만 확인합니다. Play 프로텍트 경고가 뜨면 설치를 중단하세요.",
+                val release = updaterState.latestRelease
+                if (release?.isNewerAvailable == true) {
+                    if (release.asset != null) {
+                        Button(onClick = onInstallUpdate, enabled = !updaterState.downloading && !updaterState.isChecking) {
+                            Text(if (updaterState.downloading) "다운로드 및 검증 중…" else "${release.tagName} 다운로드 및 설치")
+                        }
+                    } else {
+                        Text("검증 가능한 APK가 없습니다. 릴리스 정보를 확인하세요.", color = palette.textSecondary)
+                    }
+                }
+                Text("수동 확인은 캐시를 건너뜁니다. 설치는 Android에서 직접 승인하세요. Play 프로텍트 경고가 뜨면 설치를 중단하세요.",
                     color = palette.textSecondary, fontSize = 12.sp)
                 if (!updaterState.statusMessage.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(8.dp))
@@ -991,7 +1003,7 @@ fun SettingsScreen(
                     val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
                     var draft by remember { mutableStateOf("") }
                     var message by remember { mutableStateOf(if (store.configured) "토큰 저장됨" else "익명 조회") }
-                    Text("$message · 조회 결과 5분 캐시", color = palette.textSecondary)
+                    Text("$message · 자동 확인만 5분 캐시", color = palette.textSecondary)
                     OutlinedTextField(
                         value = draft, onValueChange = { draft = it.trim() }, singleLine = true,
                         label = { Text("GitHub 읽기 전용 토큰 (선택)") },

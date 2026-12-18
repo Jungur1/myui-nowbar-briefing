@@ -13,7 +13,8 @@ data class ReleaseInfo(
     val versionName: String,
     val releaseName: String,
     val releaseNotes: String,
-    val isNewerAvailable: Boolean
+    val isNewerAvailable: Boolean,
+    val asset: UpdateAsset? = null
 )
 
 sealed class UpdateCheckOutcome {
@@ -27,7 +28,9 @@ object GitHubReleaseUpdater {
     suspend fun checkLatestRelease(
         context: Context,
         repo: String,
-        currentVersion: String
+        currentVersion: String,
+        manual: Boolean = false,
+        connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
     ): UpdateCheckOutcome = withContext(Dispatchers.IO) {
         val normalizedRepo = repo.trim().removePrefix("https://github.com/").trim('/')
         if (normalizedRepo != com.jungur1.todobriefing.model.BriefingSettings.DEFAULT_GITHUB_REPO) {
@@ -42,16 +45,18 @@ object GitHubReleaseUpdater {
             }
             val cache = context.getSharedPreferences("github_update", Context.MODE_PRIVATE)
             val now = System.currentTimeMillis()
-            val cached = cache.getString(apiUrl, null)
+            val cached = if (manual) null else cache.getString(apiUrl, null)
             val retry = cache.getLong("retry", 0)
             if (retry > now) {
                 return@withContext UpdateCheckOutcome.Error("GitHub 요청 제한으로 약 ${(retry - now) / 60000 + 1}분 후 다시 확인해 주세요.")
             }
             val fresh = cached != null && isFresh(now, cache.getLong("checked", 0))
-            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+            val conn = connect(URL(apiUrl)).apply {
                 instanceFollowRedirects = false
+                useCaches = false
+                if (manual) setRequestProperty("Cache-Control", "no-cache")
                 if (token != null) setRequestProperty("Authorization", "Bearer $token")
-                if (cached != null) cache.getString("etag", null)?.let { setRequestProperty("If-None-Match", it) }
+                if (!fresh && cached != null) cache.getString("etag", null)?.let { setRequestProperty("If-None-Match", it) }
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 12_000
@@ -103,7 +108,8 @@ object GitHubReleaseUpdater {
                         versionName = cleanVersion,
                         releaseName = releaseName,
                         releaseNotes = notes,
-                        isNewerAvailable = isNewer
+                        isNewerAvailable = isNewer,
+                        asset = findUpdateAsset(json, tagName)
                     )
                 )
             } finally {

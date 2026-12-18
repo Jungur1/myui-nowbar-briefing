@@ -545,8 +545,9 @@ class MainActivity : ComponentActivity() {
                                 onRequestCalendarPermission = {
                                     requestCalendarPermission()
                                 },
+                                onInstallUpdate = ::installUpdate,
                                 onCheckUpdate = {
-                                    checkGitHubUpdate()
+                                    checkGitHubUpdate(manual = true)
                                 },
                                 onOpenReleases = {
                                     val page = Uri.parse("https://github.com/${BriefingSettings.DEFAULT_GITHUB_REPO}/releases")
@@ -936,13 +937,49 @@ class MainActivity : ComponentActivity() {
         runCatching { startActivity(intent) }
     }
 
-    private fun checkGitHubUpdate() {
+    private fun installUpdate() {
+        val release = updaterUiState.latestRelease ?: return
+        if (!release.isNewerAvailable || release.asset == null || updaterUiState.downloading || updaterUiState.isChecking) return
+        if (!packageManager.canRequestPackageInstalls()) {
+            val message = runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                "설치 요청을 허용한 뒤 돌아와 다운로드 및 설치를 다시 눌러 주세요."
+            }.getOrElse { "설치 권한 설정을 열 수 없습니다. 기기 정책을 확인해 주세요." }
+            updaterUiState = updaterUiState.copy(statusMessage = message)
+            return
+        }
+        lifecycleScope.launch {
+            updaterUiState = updaterUiState.copy(downloading = true, statusMessage = "다운로드 준비 중…")
+            val message = try {
+                val installer = com.jungur1.todobriefing.updater.prepareInstaller(applicationContext, release) { percent ->
+                    runOnUiThread {
+                        if (updaterUiState.downloading) updaterUiState = updaterUiState.copy(
+                            statusMessage = if (percent == 100) "APK 검증 중…" else "다운로드 중 $percent%"
+                        )
+                    }
+                }
+                if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
+                    startActivity(installer)
+                    "검증 완료. Android 설치 화면에서 업데이트를 승인하세요."
+                } else "설치 화면을 열려면 앱에서 다운로드 및 설치를 다시 눌러 주세요."
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "다운로드, APK 검증 또는 설치 화면 열기에 실패했습니다. 업데이트를 다시 확인해 주세요."
+            }
+            updaterUiState = updaterUiState.copy(downloading = false, statusMessage = message)
+        }
+    }
+
+    private fun checkGitHubUpdate(manual: Boolean = false) {
+        if (updaterUiState.isChecking || updaterUiState.downloading) return
         lifecycleScope.launch {
             updaterUiState = updaterUiState.copy(
                 isChecking = true,
+                latestRelease = null,
                 statusMessage = "최신 버전을 확인하는 중..."
             )
-            when (val outcome = GitHubReleaseUpdater.checkLatestRelease(this@MainActivity, BriefingSettings.DEFAULT_GITHUB_REPO, BuildConfig.VERSION_NAME)) {
+            when (val outcome = GitHubReleaseUpdater.checkLatestRelease(this@MainActivity, BriefingSettings.DEFAULT_GITHUB_REPO, BuildConfig.VERSION_NAME, manual)) {
                 is UpdateCheckOutcome.Success -> {
                     val rel = outcome.release
                     val msg = when {

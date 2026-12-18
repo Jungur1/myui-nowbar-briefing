@@ -81,4 +81,20 @@ class CategoryUiTest {
         reveal(hasText("GitHub 인증"))
         ui.onNodeWithText("GitHub 인증").assertIsDisplayed()
     }
+    @Test fun updateButton() {
+        var clicked = false
+        val release = com.jungur1.todobriefing.updater.ReleaseInfo("v2.0.0","2.0.0","","",true,
+            com.jungur1.todobriefing.updater.UpdateAsset("test", 3, "test"))
+        ui.setContent {
+            MaterialTheme {
+                SettingsScreen({},emptyList(),{},BriefingSettings(),null,UpdaterUiState(latestRelease = release),BriefingSyncUiState(),
+                    palette,true,false,true,{},{},{},{},{},{_,_,_,_,_->},{},{},{},{},{_,_->},{},{},{},{},{},{},onInstallUpdate = { clicked = true })
+            }
+        }
+        ui.onNode(hasSetTextAction()).performTextInput("릴리스")
+        ui.onNodeWithText("앱 업데이트").performClick()
+        reveal(hasText("v2.0.0 다운로드 및 설치"))
+        ui.onNodeWithText("v2.0.0 다운로드 및 설치").performClick()
+        ui.runOnIdle { assertTrue(clicked) }
+    }
 }
