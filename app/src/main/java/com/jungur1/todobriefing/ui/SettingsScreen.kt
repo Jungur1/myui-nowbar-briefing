@@ -281,34 +281,12 @@ fun SettingsScreen(
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Text(
-                    text = "자동 칩 문구 형식 (7자 이내 자동 축약)",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ChipFormat.entries.forEach { format ->
-                        FilterChip(
-                            selected = settings.chipFormat == format,
-                            onClick = {
-                                onUpdateSettings {
-                                    it.copy(
-                                        chipFormat = format,
-                                        useManualOverride = if (format == ChipFormat.MANUAL) true else it.useManualOverride
-                                    )
-                                }
-                            },
-                            label = { Text("${format.label} (${format.example})", fontSize = 12.sp) }
-                        )
-                    }
+                OptionPicker("자동 칩 문구 · 최대 7자", ChipFormat.entries.map { "${it.label} (${it.example})" },
+                    settings.chipFormat.ordinal, palette.textPrimary, palette.accent) { index ->
+                    val format = ChipFormat.entries[index]
+                    onUpdateSettings { it.copy(chipFormat = format,
+                        useManualOverride = format == ChipFormat.MANUAL || it.useManualOverride) }
                 }
-
                 Spacer(modifier = Modifier.height(10.dp))
                 ToggleRow(
                     title = "수동 문구 오버라이드 사용",
@@ -410,23 +388,9 @@ fun SettingsScreen(
                     onCheckedChange = { value -> onUpdateSettings { it.copy(eventOnly = value) } }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = "표시 시간대 정책",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DisplayWindowPolicy.entries.forEach { policy ->
-                        FilterChip(
-                            selected = settings.displayWindowPolicy == policy,
-                            onClick = {
-                                onUpdateSettings { it.copy(displayWindowPolicy = policy) }
-                            },
-                            label = { Text(policy.label, fontSize = 12.sp) }
-                        )
-                    }
+                OptionPicker("표시 시간대 정책", DisplayWindowPolicy.entries.map { it.label },
+                    settings.displayWindowPolicy.ordinal, palette.textPrimary, palette.accent) { index ->
+                    onUpdateSettings { it.copy(displayWindowPolicy = DisplayWindowPolicy.entries[index]) }
                 }
             }
         }
@@ -448,14 +412,8 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.themeMode == mode,
-                            onClick = { onUpdateSettings { it.copy(themeMode = mode) } },
-                            label = { Text(mode.label, fontSize = 12.sp) }
-                        )
-                    }
+                ModeTabs(ThemeMode.entries.map { it.label }, settings.themeMode.ordinal, palette.textPrimary) { index ->
+                    onUpdateSettings { it.copy(themeMode = ThemeMode.entries[index]) }
                 }
                 PersonalEditor(settings, palette, onUpdateSettings)
                 if (settings.personal.backdrop == "hills" || (settings.personal.backdrop.isEmpty() && settings.visualTheme == com.jungur1.todobriefing.model.VisualTheme.HORIZON)) {

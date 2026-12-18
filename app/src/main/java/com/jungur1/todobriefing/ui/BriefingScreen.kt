@@ -89,8 +89,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1890,19 +1888,17 @@ private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs,
                 val name = if (category == null) plan.defaultList.takeIf { it in order } else category.name
                 ListChoice(name.orEmpty(), category?.color ?: all.firstOrNull { it.listName == name }?.listColor)
             }
-            ListPicker(order, all, choice)
-            if (modeTab==0 && plan.templates.isNotEmpty()) Choices(plan.templates,{it==singleTitle}) { singleTitle=it }
-            if (modeTab==0 && plan.quick && !isDailyRoutine && singleTitle.isNotBlank()) {
-                val parsed=com.jungur1.todobriefing.model.parseQuick(singleTitle,LocalDate.parse(day))
-                Text(listOfNotNull(parsed.date,selectedDueTime ?: parsed.due,parsed.title).joinToString(" · "))
+            ModeTabs(listOf("한 건 추가", "텍스트 붙여넣기"), modeTab) { modeTab = it }
+            Spacer(Modifier.height(12.dp))
+            var categoryOpen by remember { mutableStateOf(false) }
+            @Composable fun CategoryField() {
+                Spacer(Modifier.height(10.dp))
+                DetailRow("카테고리", choice.name ?: "기본") { categoryOpen = !categoryOpen }
+                if (categoryOpen) {
+                    ListPicker(order, all, choice)
+                    TextButton({ categoryOpen = false }) { Text("카테고리 접기") }
+                }
             }
-            TabRow(selectedTabIndex = modeTab) {
-                Tab(selected = modeTab == 0, onClick = { modeTab = 0 }, text = { Text("한 건 추가") })
-                Tab(selected = modeTab == 1, onClick = { modeTab = 1 }, text = { Text("텍스트 붙여넣기") })
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
             if (modeTab == 0) {
                 OutlinedTextField(
                     value = singleTitle,
@@ -1911,77 +1907,44 @@ private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("우선 할 일로 지정", fontSize = 14.sp)
-                    Switch(checked = isPriority, onCheckedChange = { isPriority = it })
+                if (plan.quick && !isDailyRoutine && singleTitle.isNotBlank()) {
+                    val parsed = com.jungur1.todobriefing.model.parseQuick(singleTitle, LocalDate.parse(day))
+                    Text(listOfNotNull(parsed.date, selectedDueTime ?: parsed.due, parsed.title).joinToString(" · "))
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("매일 반복 (루틴)", fontSize = 14.sp)
-                        Text(
-                            text = "자정이 지나면 자동으로 미완료 상태로 다시 시작해요",
-                            fontSize = 11.sp,
-                            color = Color.Gray
-                        )
-                    }
-                    Switch(checked = isDailyRoutine, onCheckedChange = { isDailyRoutine = it })
+                CategoryField()
+                if (plan.templates.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    OptionPicker("템플릿", plan.templates, plan.templates.indexOf(singleTitle)) { singleTitle = plan.templates[it] }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "시간형 마감 (임박 시 Now Bar 칩에 표시)",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf("12:00", "18:00", "21:00").forEach { preset ->
-                        FilterChip(
-                            selected = selectedDueTime == preset,
-                            onClick = {
-                                selectedDueTime = if (selectedDueTime == preset) null else preset
-                            },
-                            label = { Text(preset, fontSize = 12.sp) }
-                        )
-                    }
-                    FilterChip(
-                        selected = selectedDueTime != null && selectedDueTime !in listOf("12:00", "18:00", "21:00"),
-                        onClick = {
-                            val cal = Calendar.getInstance()
-                            TimePickerDialog(
-                                context,
-                                { _, h, m ->
-                                    selectedDueTime = String.format(Locale.US, "%02d:%02d", h, m)
-                                },
-                                cal.get(Calendar.HOUR_OF_DAY),
-                                cal.get(Calendar.MINUTE),
-                                true
-                            ).show()
-                        },
-                        label = {
-                            val customLabel = selectedDueTime?.takeIf { it !in listOf("12:00", "18:00", "21:00") }
-                            Text(customLabel ?: "직접 선택", fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                val times = listOf("없음", "12:00", "18:00", "21:00", "직접 선택")
+                OptionPicker("마감 시간", times, times.indexOf(selectedDueTime ?: "없음"),
+                    fallback = selectedDueTime.orEmpty()) { index ->
+                    when (index) {
+                        0 -> selectedDueTime = null
+                        times.lastIndex -> {
+                            val now = Calendar.getInstance()
+                            TimePickerDialog(context, { _, h, m ->
+                                selectedDueTime = String.format(Locale.US, "%02d:%02d", h, m)
+                            }, selectedDueTime?.take(2)?.toInt() ?: now.get(Calendar.HOUR_OF_DAY),
+                                selectedDueTime?.takeLast(2)?.toInt() ?: now.get(Calendar.MINUTE), true).show()
                         }
-                    )
+                        else -> selectedDueTime = times[index]
+                    }
                 }
-                if (selectedDueTime != null) {
-                    Text(
-                        text = "선택된 마감: $selectedDueTime (다시 탭하면 해제)",
-                        fontSize = 11.sp,
-                        color = Color.Gray
-                    )
+                Spacer(Modifier.height(6.dp))
+                var more by remember { mutableStateOf(false) }
+                val flags = listOfNotNull(if (isPriority) "우선" else null, if (isDailyRoutine) "매일 반복" else null)
+                DetailRow("우선순위 및 반복", flags.joinToString(" · ").ifEmpty { "일반 · 한 번" }) { more = !more }
+                if (more) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("우선 할 일로 지정", Modifier.weight(1f))
+                        Switch(isPriority, { isPriority = it })
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("매일 자정에 미완료로 초기화", Modifier.weight(1f))
+                        Switch(isDailyRoutine, { isDailyRoutine = it })
+                    }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
@@ -2003,6 +1966,7 @@ private fun AddTodoBottomSheet(plan:com.jungur1.todobriefing.model.PlannerPrefs,
                     maxLines = 8,
                     modifier = Modifier.fillMaxWidth()
                 )
+                CategoryField()
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = { onAddBulk(bulkText, choice.name, choice.color, isPriority, isDailyRoutine) },
