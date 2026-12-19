@@ -11,8 +11,8 @@ android {
         applicationId = "com.jungur1.todobriefing"
         minSdk = 35
         targetSdk = 36
-        versionCode = 60
-        versionName = "1.12.0"
+        versionCode = 61
+        versionName = "1.13.0"
     }
 
     if (providers.gradleProperty("uiChecks").isPresent) {
