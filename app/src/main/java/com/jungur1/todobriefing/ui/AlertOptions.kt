@@ -41,7 +41,7 @@ internal fun AlertOptions(page:SettingPage,s:BriefingSettings,p:TimeGlassPalette
         SettingPage.BAR -> {
             val labels=listOf("남은 개수","진행률","다음 할 일","다음 일정")
             Text("본문 · 선택 순서대로 표시합니다. 모두 해제하면 자동입니다.")
-            Choices(labels,{it in a.parts}) { part -> edit { it.copy(parts=if(part in it.parts) it.parts-part else it.parts+part) } }
+            MultipleOptions("본문 구성",labels,a.parts,p) { part -> edit { it.copy(parts=if(part in it.parts) it.parts-part else it.parts+part) } }
             if (a.parts.isNotEmpty()) Text(a.parts.joinToString(" → "))
             StyleOptions("잠금화면",if(s.hideDetailsOnLockscreen) a.privacy.coerceAtLeast(1) else 0,
                 listOf(0 to "기본",1 to "요약",2 to "개수만",3 to "앱 이름만")) { v ->

@@ -97,4 +97,87 @@ class CategoryUiTest {
         ui.onNodeWithText("v2.0.0 다운로드 및 설치").performClick()
         ui.runOnIdle { assertTrue(clicked) }
     }
+    private fun settingsHome(initial: BriefingSettings = BriefingSettings()) {
+        ui.setContent {
+            MaterialTheme {
+                SettingsScreen({},emptyList(),{},initial,null,UpdaterUiState(),BriefingSyncUiState(),
+                    palette,true,false,true,{},{},{},{},{},{_,_,_,_,_->},{},{},{},{},{_,_->},{},{},{},{},{},{})
+            }
+        }
+    }
+
+    @Test fun gestureGroupsAndBack() {
+        settingsHome()
+        ui.onNode(hasSetTextAction()).performTextInput("제스처")
+        ui.onNodeWithText("누르기와 스와이프").performClick()
+        ui.onNodeWithText("한 번 누르기").assertDoesNotExist()
+        ui.onNodeWithText("누르기 동작").performClick()
+        ui.onNodeWithText("한 번 누르기").performClick()
+        ui.onNodeWithText("닫기").performClick()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        ui.onNodeWithText("밀기 동작").assertExists()
+        ui.onNodeWithText("한 번 누르기").assertDoesNotExist()
+    }
+
+    @Test fun calendarSingleChoice() {
+        settingsHome()
+        ui.onNode(hasSetTextAction()).performTextInput("주 시작")
+        ui.onNodeWithText("달력").performClick()
+        ui.onNodeWithText("달력 구성").performClick()
+        ui.onNodeWithText("주 시작 요일").performClick()
+        ui.onAllNodesWithText("월요일").onLast().assertExists()
+        ui.onAllNodesWithText("일요일").onLast().assertExists()
+    }
+
+    @Test fun advancedShortcutReturnsToUpdate() {
+        settingsHome()
+        ui.onNode(hasSetTextAction()).performTextInput("릴리스")
+        ui.onNodeWithText("앱 업데이트").performClick()
+        ui.onNodeWithText("고급 옵션에서 GitHub 인증 관리").performClick()
+        ui.onNodeWithText("토큰 저장").assertExists()
+        ui.onNodeWithText("투두 서버").assertDoesNotExist()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        ui.onNodeWithText("업데이트 확인").assertExists()
+    }
+
+    @Test fun driveShowsRecoveryInsteadOfRawException() {
+        settingsHome(BriefingSettings(syncSourceMode = BriefingSyncSourceMode.DOCUMENT_FILE,
+            syncDocumentName = "briefing.json", syncDocumentUri = "content://test/document/1",
+            lastBriefingSyncErrorKind = BriefingSyncErrorKind.CONFIG,
+            lastBriefingSyncStatus = "파일 읽기 실패: SecurityException"))
+        ui.onNode(hasSetTextAction()).performTextInput("Drive")
+        ui.onNodeWithText("뮤이 브리핑").performClick()
+        ui.onNodeWithText("briefing.json").assertExists()
+        ui.onNodeWithText("파일 다시 선택").assertIsEnabled()
+        reveal(hasText("파일 읽기 권한을 확인", substring = true))
+        ui.onNodeWithText("SecurityException", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun plannerCalendarReturnsThroughBothLevels() {
+        settingsHome()
+        ui.onNode(hasSetTextAction()).performTextInput("자동 이월")
+        ui.onNodeWithText("플래너와 기록").performClick()
+        ui.onNodeWithText("달력").performClick()
+        ui.onNodeWithText("색상과 목록").performClick()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        ui.onNodeWithText("날짜별 표시").assertExists()
+        ui.onNodeWithContentDescription("뒤로").performClick()
+        ui.onNodeWithText("휴지통").assertExists()
+    }
+
+    @Test fun multiSelectionKeepsDialogOpen() {
+        val selected = androidx.compose.runtime.mutableStateOf(listOf("학교"))
+        ui.setContent {
+            MaterialTheme {
+                MultipleOptions("제외할 목록", listOf("학교", "집"), selected.value, palette) { name ->
+                    selected.value = if (name in selected.value) selected.value - name else selected.value + name
+                }
+            }
+        }
+        ui.onNodeWithText("제외할 목록").performClick()
+        ui.onNodeWithText("집").performClick()
+        ui.onNodeWithText("학교").performClick()
+        ui.onNodeWithText("완료").performClick()
+        ui.runOnIdle { assertEquals(listOf("집"), selected.value) }
+    }
 }

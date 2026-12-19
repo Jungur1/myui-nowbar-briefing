@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -58,6 +57,7 @@ data class UpdaterUiState(
 
 data class BriefingSyncUiState(
     val isSyncing: Boolean = false,
+    val documentError: String? = null,
     val hasSavedSecrets: Boolean = false,
     val bearerTokenPreview: String = "",
     val cfClientIdPreview: String = "",
@@ -120,16 +120,20 @@ fun SettingsScreen(
 
     var current by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingPage?>(null) }
     var parentPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingPage?>(null) }
-    var advancedStart by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
-    fun advanced(section: Int) {
+    var detail by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<SettingGroup?>(null) }
+    fun advanced(section: SettingGroup) {
         parentPage = current
-        advancedStart = section + 1
+        detail = section
         current = SettingPage.ADVANCED
     }
     fun goBack() {
-        current = parentPage
+        if (detail != null && current != SettingPage.ADVANCED) {
+            detail = null
+            return
+        }
+        if (detail == null || parentPage != null) current = parentPage
+        detail = null
         parentPage = null
-        advancedStart = 0
     }
     SettingsHub(settings, palette, reduceTransparency, current == null, { current = it }, onBack)
     val page = current ?: return
@@ -145,22 +149,41 @@ fun SettingsScreen(
         }) { Text("복원") } },
         dismissButton = { TextButton({ confirm = false }) { Text("취소") } }
     )
-    val listState = androidx.compose.runtime.key(page) {
-        androidx.compose.foundation.lazy.rememberLazyListState(
-            initialFirstVisibleItemIndex = if (page == SettingPage.ADVANCED) advancedStart else 0
-        )
+    val group = detail?.takeIf { it.page == page }
+    val groups = SettingGroup.entries.filter { it.page == page }
+    val listState = androidx.compose.runtime.key(page, group) {
+        androidx.compose.foundation.lazy.rememberLazyListState()
     }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides palette.textPrimary,
+        LocalOptionAccent provides palette.accent) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-
         item {
-            SubScreenHeader(page.title, page.hint, palette) { goBack() }
+            SubScreenHeader(group?.title ?: page.title, group?.hint ?: page.hint, palette) { goBack() }
         }
-        if (page == SettingPage.ALARM) item {
+        if (group == null && groups.isNotEmpty()) {
+            groups.chunked(3).forEach { rows ->
+                item {
+                    GlassCard(palette, reduceTransparency, cornerRadius = 26.dp, contentPadding = 4.dp) {
+                        GroupMenu(settings, rows, palette) {
+                            if (it == SettingGroup.PLAN_CALENDAR) {
+                                parentPage = page
+                                current = SettingPage.CALENDAR
+                            } else detail = it
+                        }
+                    }
+                }
+            }
+            if (page.defaults(settings) != settings) item {
+                TextButton({ confirm = true }) { Text("이 화면의 기본값 복원") }
+            }
+            return@LazyColumn
+        }
+        if (group == SettingGroup.CLOCK) item {
             val presets = listOf(6 to 30, 7 to 0, 7 to 30, 8 to 0, 8 to 30, 9 to 0)
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 Spacer(modifier = Modifier.height(6.dp))
@@ -218,26 +241,11 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        presets.forEach { (h, m) ->
-                            val selected = settings.morningAlarmHour == h && settings.morningAlarmMinute == m
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    onUpdateSettings {
-                                        it.copy(
-                                            morningAlarmEnabled = true,
-                                            morningAlarmHour = h,
-                                            morningAlarmMinute = m
-                                        )
-                                    }
-                                },
-                                label = { Text(String.format(Locale.KOREA, "%02d:%02d", h, m), fontSize = 12.sp) }
-                            )
-                        }
+                    val alarmTime = settings.morningAlarmHour to settings.morningAlarmMinute
+                    OptionPicker("추천 시각", presets.map { (h,m) -> String.format(Locale.KOREA, "%02d:%02d", h,m) },
+                        presets.indexOf(alarmTime), palette.textPrimary, palette.accent, "직접 설정") { index ->
+                        val (hour, minute) = presets[index]
+                        onUpdateSettings { it.copy(morningAlarmEnabled = true, morningAlarmHour = hour, morningAlarmMinute = minute) }
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
@@ -274,10 +282,10 @@ fun SettingsScreen(
                 }
             }
          }
-        if (page == SettingPage.ALARM || page==SettingPage.WIDGET) item {
+        if (group == SettingGroup.EXCEPTIONS || page == SettingPage.WIDGET) item {
             GlassCard(palette,reduceTransparency) { AlertOptions(page,settings,palette,onUpdateSettings) }
         }
-        if (page == SettingPage.BAR) item {
+        if (group == SettingGroup.CHIP) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 Spacer(modifier = Modifier.height(8.dp))
 
@@ -350,8 +358,10 @@ fun SettingsScreen(
                         Text("문구 저장하고 Now Bar 즉시 갱신")
                     }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
+            }
+        }
+        if (group == SettingGroup.BODY) item {
+            GlassCard(palette, reduceTransparency) {
                 AlertOptions(page,settings,palette,onUpdateSettings)
                 val settingsContext = LocalContext.current
                 Text(
@@ -378,8 +388,10 @@ fun SettingsScreen(
                 ) {
                     Text("잠금화면 알림 표시 설정 열기")
                 }
-
-                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+        if (group == SettingGroup.WINDOW) item {
+            GlassCard(palette, reduceTransparency) {
                 ToggleRow(
                     title = "일정이 있을 때만 Now Bar 알림 표시",
                     subtitle = "시작 15분 전부터 종료 5분 후까지 표시합니다. 종일 일정은 제외하며, 끄면 아래 시간대 내내 표시합니다.",
@@ -394,7 +406,7 @@ fun SettingsScreen(
                 }
             }
         }
-        if (page == SettingPage.STYLE) item {
+        if (group == SettingGroup.THEME) item {
             GlassCard(palette, reduceTransparency) {
                 Text(
                     text = "화면 스타일",
@@ -415,7 +427,6 @@ fun SettingsScreen(
                 ModeTabs(ThemeMode.entries.map { it.label }, settings.themeMode.ordinal, palette.textPrimary) { index ->
                     onUpdateSettings { it.copy(themeMode = ThemeMode.entries[index]) }
                 }
-                PersonalEditor(settings, palette, onUpdateSettings)
                 if (settings.personal.backdrop == "hills" || (settings.personal.backdrop.isEmpty() && settings.visualTheme == com.jungur1.todobriefing.model.VisualTheme.HORIZON)) {
                     ToggleRow("풍경에 날씨 표시", "하루 풍경 배경에 기존 날씨 정보로 구름·비·눈을 표시합니다.",
                         settings.weatherScene, palette) { value -> onUpdateSettings { it.copy(weatherScene=value) } }
@@ -436,128 +447,115 @@ fun SettingsScreen(
                 )
             }
         }
-        if (page == SettingPage.HOME) item {
+        else if (page == SettingPage.STYLE && group != null) item {
+            GlassCard(palette, reduceTransparency) { PersonalEditor(group, settings, palette, onUpdateSettings) }
+        }
+        if (page == SettingPage.HOME && group != null) item {
             GlassCard(palette, reduceTransparency) {
-                ToggleRow("하단 탭", "오늘·달력·기록을 바로 엽니다. 끄면 기존 모두보기 방식을 사용합니다.",
-                    settings.bottomTabs, palette) { value -> onUpdateSettings { it.copy(bottomTabs=value) } }
-
-                ToggleRow("날씨 카드", "오늘 기온과 예보", settings.showWeather, palette) { v ->
-                    onUpdateSettings { it.copy(showWeather = v) }
+                if (group == SettingGroup.TABS) {
+                    ToggleRow("하단 탭", "오늘·달력·기록을 바로 엽니다. 끄면 기존 모두보기 방식을 사용합니다.",
+                        settings.bottomTabs, palette) { value -> onUpdateSettings { it.copy(bottomTabs=value) } }
                 }
-                ToggleRow("오늘 일정", "오늘의 캘린더 카드", settings.showTodayEvents, palette) { v ->
-                    onUpdateSettings { it.copy(showTodayEvents = v) }
+                if (group == SettingGroup.CARDS) {
+                    ToggleRow("날씨 카드", "오늘 기온과 예보", settings.showWeather, palette) { v ->
+                        onUpdateSettings { it.copy(showWeather = v) }
+                    }
+                    ToggleRow("오늘 일정", "오늘의 캘린더 카드", settings.showTodayEvents, palette) { v ->
+                        onUpdateSettings { it.copy(showTodayEvents = v) }
+                    }
+                    ToggleRow("내일 일정", "내일의 캘린더 카드", settings.showTomorrowEvents, palette) { v ->
+                        onUpdateSettings { it.copy(showTomorrowEvents = v) }
+                    }
+                    ToggleRow("할 일 컴팩트 보기", "카드 여백을 줄여 더 많이 표시합니다.", settings.compactTodoLayout, palette) { v ->
+                        onUpdateSettings { it.copy(compactTodoLayout = v) }
+                    }
                 }
-                ToggleRow("내일 일정", "내일의 캘린더 카드", settings.showTomorrowEvents, palette) { v ->
-                    onUpdateSettings { it.copy(showTomorrowEvents = v) }
-                }
-                ToggleRow("할 일 컴팩트 보기", "카드 여백을 줄여 더 많이 표시합니다.", settings.compactTodoLayout, palette) { v ->
-                    onUpdateSettings { it.copy(compactTodoLayout = v) }
-                }
-                ControlEditor(settings, palette, true, onUpdateSettings)
+                ControlEditor(settings, palette, group, onUpdateSettings)
             }
         }
-        if (page == SettingPage.CALENDAR) item {
-            GlassCard(palette,reduceTransparency) { CalendarOptions(settings,palette,onUpdateSettings) }
+        if (page == SettingPage.CALENDAR && group != null) item {
+            GlassCard(palette,reduceTransparency) { CalendarOptions(group,settings,palette,onUpdateSettings) }
         }
-        if (page == SettingPage.PLAN) item {
+        if (page == SettingPage.PLAN && group != null) item {
             GlassCard(palette, reduceTransparency) {
-                PlannerOptions(settings,palette,trash,restore,onUpdateSettings)
-                ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
-                    checked = settings.showMilestones, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })
-                ToggleRow(title = "위젯에 디데이 표시", subtitle = "홈 화면에 가장 가까운 기념일과 이름 표시",
-                    checked = settings.widgetMilestone, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(widgetMilestone = value) } })
-                ToggleRow(title = "기록과 통계", subtitle = "주간·월간 완료율과 카테고리별 현황",
-                    checked = settings.showReports, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showReports = value) } })
-                ToggleRow(title = "고급 반복", subtitle = "기간과 반복 주기를 지정해 날짜별 할 일 생성",
-                    checked = settings.showSeries, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showSeries = value) } })
-                ToggleRow(title = "일기 사진", subtitle = "기기에 저장된 사진 여러 장 연결",
-                    checked = settings.showPhotos, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showPhotos = value) } })
-                ToggleRow(title = "기존 스톱워치 표시", subtitle = "기존 누적 기록 유지, 실행 중이면 항상 정지 가능",
-                    checked = settings.showElapsed, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(showElapsed = value) } })
+                if (group != SettingGroup.EXTRAS) PlannerOptions(group,settings,palette,trash,restore,onUpdateSettings)
+                else {
+                    ToggleRow(title = "디데이", subtitle = "오늘 화면과 기록에서 기념일 관리",
+                        checked = settings.showMilestones, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(showMilestones = value) } })
+                    ToggleRow(title = "위젯에 디데이 표시", subtitle = "홈 화면에 가장 가까운 기념일과 이름 표시",
+                        checked = settings.widgetMilestone, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(widgetMilestone = value) } })
+                    ToggleRow(title = "기록과 통계", subtitle = "주간·월간 완료율과 카테고리별 현황",
+                        checked = settings.showReports, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(showReports = value) } })
+                    ToggleRow(title = "고급 반복", subtitle = "기간과 반복 주기를 지정해 날짜별 할 일 생성",
+                        checked = settings.showSeries, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(showSeries = value) } })
+                    ToggleRow(title = "일기 사진", subtitle = "기기에 저장된 사진 여러 장 연결",
+                        checked = settings.showPhotos, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(showPhotos = value) } })
+                    ToggleRow(title = "기존 스톱워치 표시", subtitle = "기존 누적 기록 유지, 실행 중이면 항상 정지 가능",
+                        checked = settings.showElapsed, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(showElapsed = value) } })
+                }
             }
         }
-        if (page == SettingPage.SWIPE) item {
+        if (page == SettingPage.SWIPE && group != null) item {
             GlassCard(palette, reduceTransparency) {
-                ToggleRow(title = "할 일 스와이프", subtitle = "끌어서 완료 또는 왼쪽 동작 실행",
-                    checked = settings.allowSwipe, palette = palette,
-                    onCheckedChange = { value -> onUpdateSettings { it.copy(allowSwipe = value) } })
-                ControlEditor(settings, palette, false, onUpdateSettings)
+                if (group == SettingGroup.SLIDE) {
+                    ToggleRow(title = "할 일 스와이프", subtitle = "끌어서 완료 또는 왼쪽 동작 실행",
+                        checked = settings.allowSwipe, palette = palette,
+                        onCheckedChange = { value -> onUpdateSettings { it.copy(allowSwipe = value) } })
+                }
+                ControlEditor(settings, palette, group, onUpdateSettings)
             }
         }
         if (page == SettingPage.FEED) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "할 일·일정·날씨를 HTTPS API(myui-status 등) 또는 Google Drive 파일(.json/.md)에서 받아옵니다.",
-                    color = palette.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    BriefingSyncSourceMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = settings.syncSourceMode == mode,
-                            onClick = {
-                                onUpdateSettings { it.copy(syncSourceMode = mode) }
-                            },
-                            label = { Text(mode.label, fontSize = 12.sp) }
-                        )
+                ModeTabs(BriefingSyncSourceMode.entries.map { it.label }, settings.syncSourceMode.ordinal, palette.textPrimary, enabled = !briefingSyncState.isSyncing) { index ->
+                    if (!briefingSyncState.isSyncing) onUpdateSettings {
+                        it.copy(syncSourceMode = BriefingSyncSourceMode.entries[index])
                     }
                 }
-
+                Spacer(Modifier.height(12.dp))
+                Text(settings.syncSourceMode.description, color = palette.textSecondary, fontSize = 14.sp)
+                if (settings.offline) Text("오프라인 모드가 켜져 있어 동기화가 중지됐습니다.", color = palette.danger)
                 when (settings.syncSourceMode) {
-                    BriefingSyncSourceMode.NONE -> {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "현재 외부 연동 없이 기기 캘린더와 직접 입력한 할 일만 사용 중입니다.",
-                            color = palette.textSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
+                    BriefingSyncSourceMode.NONE -> Unit
 
                     BriefingSyncSourceMode.HTTPS_API -> {
-                        TextButton({ advanced(1) }) { Text("고급 옵션에서 API 주소와 인증 관리") }
+                        Spacer(Modifier.height(10.dp))
+                        DetailRow("API 주소와 인증", settings.syncAuthMode.label, palette.textPrimary, palette.accent) {
+                            advanced(SettingGroup.API)
+                        }
                     }
 
                     BriefingSyncSourceMode.DOCUMENT_FILE -> {
+                        briefingSyncState.documentError?.let { Text(it, color = palette.danger) }
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = if (settings.syncDocumentName.isNotBlank()) {
-                                "선택된 파일: ${settings.syncDocumentName}"
-                            } else {
-                                "선택된 파일이 없습니다. Google Drive 볼트 또는 기기의 .json/.md 브리핑 파일을 선택하세요."
-                            },
-                            color = palette.textPrimary,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        val linked = settings.syncDocumentUri.isNotBlank()
+                        if (linked) {
+                            Text(settings.syncDocumentName.ifBlank { "연결된 파일" }, color = palette.accent, fontSize = 16.sp)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = onPickBriefingDocument,
-                                enabled = !briefingSyncState.isSyncing,
-                                shape = RoundedCornerShape(12.dp)
+                                enabled = !briefingSyncState.isSyncing && !settings.offline,
+                                shape = RoundedCornerShape(24.dp)
                             ) {
-                                Text("Drive / 파일 선택")
+                                Text(if (!linked) "Drive / 파일 선택" else "파일 다시 선택")
                             }
-                            if (settings.syncDocumentUri.isNotBlank()) {
+                            if (linked) {
                                 FilledTonalButton(
                                     onClick = onSyncBriefingNow,
-                                    enabled = !briefingSyncState.isSyncing,
-                                    shape = RoundedCornerShape(12.dp)
+                                    enabled = !briefingSyncState.isSyncing && !settings.offline,
+                                    shape = RoundedCornerShape(24.dp)
                                 ) {
                                     Text(if (briefingSyncState.isSyncing) "불러오는 중..." else "지금 다시 불러오기")
                                 }
@@ -566,11 +564,14 @@ fun SettingsScreen(
                     }
                 }
 
-                if (settings.syncSourceMode != BriefingSyncSourceMode.NONE) {
-                    Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+        if (page == SettingPage.FEED && settings.syncSourceMode != BriefingSyncSourceMode.NONE) item {
+            GlassCard(palette, reduceTransparency) {
+                if (settings.syncSourceMode != BriefingSyncSourceMode.DOCUMENT_FILE || settings.syncDocumentUri.isNotBlank()) {
                     ToggleRow(
-                        title = "${settings.interval}분 주기 자동 브리핑 동기화",
-                        subtitle = "WorkManager 갱신 시 최신 브리핑을 자동으로 받아와 병합합니다. 이미 체크한 할 일은 유지됩니다.",
+                        title = "자동 동기화",
+                        subtitle = "약 ${settings.interval}분마다 새 브리핑을 가져옵니다. 완료한 할 일은 유지됩니다.",
                         checked = settings.syncAutoRefresh,
                         palette = palette,
                         onCheckedChange = { enabled ->
@@ -580,6 +581,7 @@ fun SettingsScreen(
                 }
 
                 if (settings.lastBriefingSyncStatus.isNotBlank()) {
+                    SectionHeader("최근 동기화", palette)
                     Spacer(modifier = Modifier.height(8.dp))
                     // 시각은 마지막 "시도" 기준. 실패면 빨간 글씨와 함께 마지막 성공 시각을 따로 붙인다.
                     val isError = settings.lastBriefingSyncErrorKind != null
@@ -597,7 +599,10 @@ fun SettingsScreen(
                         ""
                     }
                     Text(
-                        text = "$timePrefix${settings.lastBriefingSyncStatus}$successSuffix",
+                        text = timePrefix + when (settings.lastBriefingSyncStatus) {
+                            "파일 읽기 실패: SecurityException" -> "파일 읽기 권한을 확인하고 파일을 다시 선택하세요."
+                            else -> settings.lastBriefingSyncStatus
+                        } + successSuffix,
                         color = if (isError) palette.danger else palette.textPrimary,
                         fontSize = 12.sp
                     )
@@ -606,8 +611,8 @@ fun SettingsScreen(
             }
         }
 
-        if (page == SettingPage.CLOUD) item {
-            GlassCard(palette,reduceTransparency) { CloudOptions(settings,palette,onUpdateSettings) }
+        if (page == SettingPage.CLOUD && group != null) item {
+            GlassCard(palette,reduceTransparency) { CloudOptions(group,settings,palette,onUpdateSettings) }
         }
         if (page == SettingPage.SERVER) item {
             GlassCard(palette = palette, reduceTransparency = reduceTransparency) {
@@ -628,7 +633,7 @@ fun SettingsScreen(
                         Text("지금 동기화", fontSize = 12.sp)
                     }
                 }
-                TextButton({ advanced(0) }) {
+                TextButton({ advanced(SettingGroup.SERVER) }) {
                     Text(if (settings.todoServerEnabled) "고급 옵션에서 연결 관리" else "고급 옵션에서 서버 연결")
                 }
                 if (settings.lastTodoServerSyncStatus.isNotBlank()) {
@@ -696,7 +701,7 @@ fun SettingsScreen(
                 }
                 val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
                 Text(if (store.configured) "GitHub 인증 사용 중" else "익명으로 조회 중", color = palette.textSecondary)
-                TextButton({ advanced(2) }) { Text("고급 옵션에서 GitHub 인증 관리") }
+                TextButton({ advanced(SettingGroup.GITHUB) }) { Text("고급 옵션에서 GitHub 인증 관리") }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "현재 설치 버전: v${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
@@ -784,9 +789,8 @@ fun SettingsScreen(
 
 
         if (page == SettingPage.ADVANCED) {
-            item {
+            if (group == SettingGroup.SERVER) item {
                 GlassCard(palette, true, cornerRadius = 24.dp) {
-                    SectionHeader("투두 서버", palette)
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = todoServerUrlInput,
@@ -837,9 +841,8 @@ fun SettingsScreen(
                     }
                 }
             }
-            item {
+            if (group == SettingGroup.API) item {
                 GlassCard(palette, true, cornerRadius = 24.dp) {
-                    SectionHeader("브리핑 API", palette)
                     if (settings.syncSourceMode == BriefingSyncSourceMode.HTTPS_API) {
                         Spacer(modifier = Modifier.height(10.dp))
                         OutlinedTextField(
@@ -851,29 +854,10 @@ fun SettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-
-                        Text(
-                            text = "인증 방식 (토큰은 이 기기 비공개 저장소에만 보관)",
-                            color = palette.textSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            BriefingAuthMode.entries.forEach { auth ->
-                                FilterChip(
-                                    selected = settings.syncAuthMode == auth,
-                                    onClick = {
-                                        onUpdateSettings { it.copy(syncAuthMode = auth) }
-                                    },
-                                    label = { Text(auth.label, fontSize = 12.sp) }
-                                )
-                            }
+                        OptionPicker("인증 방식", BriefingAuthMode.entries.map { it.label },
+                            settings.syncAuthMode.ordinal, palette.textPrimary, palette.accent) { index ->
+                            onUpdateSettings { it.copy(syncAuthMode = BriefingAuthMode.entries[index]) }
                         }
-
                         if (settings.syncAuthMode == BriefingAuthMode.BEARER_TOKEN) {
                             Spacer(modifier = Modifier.height(8.dp))
                             OutlinedTextField(
@@ -941,7 +925,7 @@ fun SettingsScreen(
                     } else {
                         Text("뮤이 브리핑에서 HTTPS API를 선택하면 주소와 인증을 설정할 수 있어요.",
                             color = palette.textSecondary)
-                        TextButton(onClick = { current = SettingPage.FEED; parentPage = null }) { Text("브리핑 연동 선택") }
+                        TextButton(onClick = { current = SettingPage.FEED; detail = null; parentPage = null }) { Text("브리핑 연동 선택") }
                     }
                     if (settings.lastBriefingSyncAt > 0L) {
                         Spacer(modifier = Modifier.height(6.dp))
@@ -954,9 +938,8 @@ fun SettingsScreen(
                     }
                 }
             }
-            item {
+            if (group == SettingGroup.GITHUB) item {
                 GlassCard(palette, true, cornerRadius = 24.dp) {
-                    SectionHeader("GitHub 인증", palette)
                     val ctx = LocalContext.current
                     val store = remember(ctx) { com.jungur1.todobriefing.updater.ReleaseStore(ctx) }
                     var draft by remember { mutableStateOf("") }
@@ -982,8 +965,9 @@ fun SettingsScreen(
                 }
             }
         }
-        if (page.defaults(settings) != settings) item {
+        if (group == null && page.defaults(settings) != settings) item {
             TextButton({ confirm = true }) { Text("이 화면의 기본값 복원") }
         }
+    }
     }
 }

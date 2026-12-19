@@ -14,7 +14,7 @@ import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 import kotlinx.coroutines.*
 
 @Composable
-internal fun CloudOptions(s:BriefingSettings,p:TimeGlassPalette,update:((BriefingSettings)->BriefingSettings)->Unit) {
+internal fun CloudOptions(group: SettingGroup, s:BriefingSettings,p:TimeGlassPalette,update:((BriefingSettings)->BriefingSettings)->Unit) {
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var server by remember(s.todoServerUrl,s.todoServerEnabled) { mutableStateOf<RemoteProfile?>(null) }
@@ -63,15 +63,17 @@ internal fun CloudOptions(s:BriefingSettings,p:TimeGlassPalette,update:((Briefin
             }.onSuccess { pending=it }.onFailure { message="지원하지 않거나 손상된 설정 파일입니다." }
         }
     }
-    ToggleRow("투두·브리핑 오프라인","새 투두 서버 및 브리핑 동기화를 중지합니다. 날씨와 앱 업데이트에는 적용되지 않습니다.",s.offline,p) { v -> update { it.copy(offline=v) } }
-    StyleOptions("백그라운드 갱신 간격",s.interval,listOf(15,30,60,180).map { it to "${it}분" }) { v -> update { it.copy(interval=v) } }
-    Text("앱 열기·할 일 변경·알람에 따른 갱신은 별도입니다.")
-    Spacer(Modifier.height(12.dp))
-    Text(if(s.todoServerEnabled) "투두 서버 연결 설정됨" else "투두 서버 미연결",color=p.accent)
-    if(s.lastTodoServerSyncAt>0) Text("최근 성공 · "+java.text.SimpleDateFormat("M/d HH:mm",java.util.Locale.KOREA).format(java.util.Date(s.lastTodoServerSyncAt)))
-    if(s.lastTodoServerSyncStatus.isNotBlank()) Text(s.lastTodoServerSyncStatus,color=if(s.lastTodoServerSyncFailed) p.danger else p.textSecondary)
-    if(s.lastBriefingSyncStatus.isNotBlank()) Text("브리핑 · "+s.lastBriefingSyncStatus)
-    HorizontalDivider(Modifier.padding(vertical=12.dp))
+    if (group == SettingGroup.SYNC) {
+        ToggleRow("투두·브리핑 오프라인","새 투두 서버 및 브리핑 동기화를 중지합니다. 날씨와 앱 업데이트에는 적용되지 않습니다.",s.offline,p) { v -> update { it.copy(offline=v) } }
+        StyleOptions("백그라운드 갱신 간격",s.interval,listOf(15,30,60,180).map { it to "${it}분" }) { v -> update { it.copy(interval=v) } }
+        Text("앱 열기·할 일 변경·알람에 따른 갱신은 별도입니다.")
+        Spacer(Modifier.height(12.dp))
+        Text(if(s.todoServerEnabled) "투두 서버 연결 설정됨" else "투두 서버 미연결",color=p.accent)
+        if(s.lastTodoServerSyncAt>0) Text("최근 성공 · "+java.text.SimpleDateFormat("M/d HH:mm",java.util.Locale.KOREA).format(java.util.Date(s.lastTodoServerSyncAt)))
+        if(s.lastTodoServerSyncStatus.isNotBlank()) Text(s.lastTodoServerSyncStatus,color=if(s.lastTodoServerSyncFailed) p.danger else p.textSecondary)
+        if(s.lastBriefingSyncStatus.isNotBlank()) Text("브리핑 · "+s.lastBriefingSyncStatus)
+        return
+    }
     Text("기기 간 설정 전송",color=p.accent)
     Text("테마·홈·달력 등 표시 옵션 18개만 수동 전송합니다. 인증 정보, 사진, 할 일, 일기, 잠금과 제스처는 포함하지 않습니다.")
     TextButton({write.launch("todo-briefing-settings.json")}) { Text("설정 파일 내보내기") }

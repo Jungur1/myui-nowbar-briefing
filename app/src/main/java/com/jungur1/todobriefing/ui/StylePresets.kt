@@ -62,8 +62,8 @@ internal fun StylePresets(s: BriefingSettings, update: ((BriefingSettings) -> Br
     var chosen by remember { mutableStateOf("") }
     var replacing by remember { mutableStateOf("") }
     Text("배경 사진 연결과 홈 카드 표시 옵션도 함께 저장합니다. 절전형은 화면 효과만 줄입니다.")
-    Choices((1..3).map { "내 테마 $it 저장" }, { false }) { label ->
-        val name = label.removeSuffix(" 저장")
+    OptionPicker("현재 테마 저장", (1..3).map { "내 테마 $it" }, -1, fallback = "저장 위치 선택") { index ->
+        val name = "내 테마 ${index + 1}"
         if (name in saved) replacing = name else save(name)
     }
     if (replacing.isNotEmpty()) AlertDialog(onDismissRequest={ replacing="" }, title={ Text("$replacing 덮어쓰기") },

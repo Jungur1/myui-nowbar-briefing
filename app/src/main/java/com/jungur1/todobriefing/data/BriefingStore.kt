@@ -587,9 +587,16 @@ class BriefingStore(private val context: Context) {
 
     suspend fun applySyncedBriefing(
         parsed: ParsedBriefing,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        selectedDocument: String? = null,
+        displayName: String = ""
     ) {
         context.briefingDataStore.edit { prefs ->
+            if (selectedDocument != null) {
+                prefs[Keys.SYNC_SOURCE_MODE] = BriefingSyncSourceMode.DOCUMENT_FILE.name
+                prefs[Keys.SYNC_DOCUMENT_URI] = selectedDocument
+                prefs[Keys.SYNC_DOCUMENT_NAME] = displayName
+            }
             val currentTodos = decodeTodos(prefs[Keys.TODOS_JSON].orEmpty())
             val tombstones = pruneTombstones(decodeTombstones(prefs[Keys.TODO_TOMBSTONES_JSON].orEmpty()), nowMillis)
             val mergedTodos = BriefingEngine.mergeTodos(

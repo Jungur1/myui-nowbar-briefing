@@ -269,7 +269,24 @@ object BriefingScheduler {
     /**
      * 설정된 뮤이 브리핑 연동 소스(HTTPS API 또는 Drive/로컬 SAF 파일)에서 최신 브리핑을 받아와 병합한다.
      */
-    suspend fun syncExternalBriefing(
+    private val feedMutex = Mutex()
+
+    suspend fun connectDocument(context: Context, uri: Uri, displayName: String): BriefingSyncOutcome = feedMutex.withLock {
+        val store = BriefingStore(context.applicationContext)
+        if (store.getState().settings.offline) {
+            return@withLock BriefingSyncOutcome.Error("오프라인 모드를 끈 뒤 파일을 선택하세요.", BriefingSyncErrorKind.CONFIG)
+        }
+        val outcome = MyuiBriefingSyncClient.importFromDocumentUri(context, uri, newlySelected = true)
+        if (outcome is BriefingSyncOutcome.Success) {
+            store.applySyncedBriefing(outcome.briefing, selectedDocument = uri.toString(), displayName = displayName)
+        }
+        outcome
+    }
+
+    suspend fun syncExternalBriefing(context: Context, forceManual: Boolean = false): BriefingSyncOutcome? =
+        feedMutex.withLock { readCurrentFeed(context, forceManual) }
+
+    private suspend fun readCurrentFeed(
         context: Context,
         forceManual: Boolean = false
     ): BriefingSyncOutcome? {

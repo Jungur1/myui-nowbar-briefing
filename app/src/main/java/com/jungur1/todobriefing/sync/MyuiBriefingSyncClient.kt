@@ -127,21 +127,44 @@ object MyuiBriefingSyncClient {
     suspend fun importFromDocumentUri(
         context: Context,
         uri: Uri,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        newlySelected: Boolean = false
     ): BriefingSyncOutcome = withContext(Dispatchers.IO) {
-        runCatching {
-            val stream = context.contentResolver.openInputStream(uri)
-                ?: return@withContext BriefingSyncOutcome.Error(
-                    "선택한 파일을 열 수 없습니다. 다시 선택해 주세요.",
-                    BriefingSyncErrorKind.CONFIG
-                )
-            val body = stream.use { readBoundedUtf8(it) }
-            BriefingFeedParser.parse(body, nowMillis).fold(
-                onSuccess = { BriefingSyncOutcome.Success(it) },
-                onFailure = { BriefingSyncOutcome.Error(it.message ?: "브리핑 파일 해석 실패", BriefingSyncErrorKind.FORMAT) }
-            )
-        }.getOrElse { ex ->
-            BriefingSyncOutcome.Error("파일 읽기 실패: ${ex.javaClass.simpleName}", classifyException(ex))
+        if (uri.scheme != "content" || uri.authority.isNullOrBlank()) {
+            return@withContext BriefingSyncOutcome.Error("파일 선택기에서 브리핑 파일을 다시 선택해 주세요.", BriefingSyncErrorKind.CONFIG)
+        }
+        val resolver = context.contentResolver
+        readDocument(nowMillis, open = { resolver.openInputStream(uri) }, retain = {
+            if (newlySelected) {
+                fun retained() = resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+                if (!retained()) resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (!retained()) throw SecurityException()
+            }
+        })
+    }
+
+    internal fun readDocument(now: Long, open: () -> java.io.InputStream?, retain: () -> Unit): BriefingSyncOutcome {
+        var saving = false
+        return try {
+            val body = open()?.use { readBoundedUtf8(it) }
+                ?: return BriefingSyncOutcome.Error("파일을 열 수 없습니다. 잠시 후 다시 시도하세요.", BriefingSyncErrorKind.TRANSIENT)
+            val parsed = BriefingFeedParser.parse(body, now).getOrElse {
+                return BriefingSyncOutcome.Error(it.message ?: "브리핑 파일 해석 실패", BriefingSyncErrorKind.FORMAT)
+            }
+            saving = true
+            retain()
+            BriefingSyncOutcome.Success(parsed)
+        } catch (ex: kotlinx.coroutines.CancellationException) {
+            throw ex
+        } catch (ex: Exception) {
+            val message = when {
+                saving -> "읽기 권한을 저장할 수 없습니다. Drive에서 원본을 다시 선택하거나 기기에 저장한 파일을 선택하세요."
+                ex is SecurityException -> "파일 읽기 권한이 없습니다. Drive 계정과 공유 권한을 확인하고 파일을 다시 선택하세요."
+                ex is java.io.FileNotFoundException -> "파일을 찾을 수 없습니다. Drive에서 현재 파일을 다시 선택하세요."
+                ex is java.io.IOException -> "파일을 읽지 못했습니다. 연결 상태를 확인하고 다시 시도하세요."
+                else -> "파일을 읽지 못했습니다. 파일 형식과 크기(최대 512KB)를 확인하세요."
+            }
+            BriefingSyncOutcome.Error(message, if (saving) BriefingSyncErrorKind.CONFIG else classifyException(ex))
         }
     }
 

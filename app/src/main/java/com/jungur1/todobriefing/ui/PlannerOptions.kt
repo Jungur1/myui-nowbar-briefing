@@ -9,15 +9,12 @@ import com.jungur1.todobriefing.model.*
 import com.jungur1.todobriefing.ui.theme.TimeGlassPalette
 
 @Composable
-internal fun PlannerOptions(s:BriefingSettings, p:TimeGlassPalette, trash:List<BriefingTodo>,
+internal fun PlannerOptions(group: SettingGroup, s:BriefingSettings, p:TimeGlassPalette, trash:List<BriefingTodo>,
     restore:(BriefingTodo)->Unit, update:((BriefingSettings)->BriefingSettings)->Unit) {
     val a=s.planner
     fun edit(f:(PlannerPrefs)->PlannerPrefs) = update { it.copy(planner=f(it.planner)) }
-    var group by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("할 일") }
-    val groups=listOf("할 일","목록","달력","리포트","휴지통")
-    Choices(groups,{it==group}) { group=it }
     when(group) {
-        "할 일" -> {
+        SettingGroup.TASKS -> {
             StyleOptions("기본 정렬",a.sort,listOf("" to "기존·수동","due" to "마감순","recent" to "최신순","name" to "제목순","star" to "중요순")) { v -> edit { it.copy(sort=v) } }
             ToggleRow("미완료 자동 이월","전날 미완료 일반 할 일만 이동합니다. 반복·알림·마감과 실행 중인 항목은 제외합니다.",a.carry,p) { v -> edit { it.copy(carry=v) } }
             if (a.carry) StyleOptions("하루 시작 · 이월 시각 이후 첫 갱신",a.start,listOf(0,3,5,7,9).map { it to "${it}시" }) { v -> edit { it.copy(start=v) } }
@@ -30,19 +27,18 @@ internal fun PlannerOptions(s:BriefingSettings, p:TimeGlassPalette, trash:List<B
                 enabled=template.isNotBlank() && a.templates.size<12) { Text("템플릿 추가") }
             a.templates.forEach { name -> TextButton({ edit { it.copy(templates=it.templates-name) } }) { Text("삭제 · $name") } }
         }
-        "목록" -> {
+        SettingGroup.LISTS -> {
             StyleOptions("새 할 일의 기본 목록",a.defaultList,listOf("" to "지정 안 함")+s.categoryOrder.map { it to it }) { v -> edit { it.copy(defaultList=v) } }
             Text("브리핑의 편집에서 목록 순서를 바꿀 수 있습니다. 아이콘과 색상은 이 기기의 달력 목록에 적용합니다.")
             var selected by remember { mutableStateOf(s.categoryOrder.firstOrNull().orEmpty()) }
-            Choices(s.categoryOrder,{ it==selected }) { selected=it }
+            StyleOptions("편집할 목록",selected,s.categoryOrder.map { it to it }) { selected=it }
             if (selected.isNotBlank()) {
                 val key=selected
                 StyleOptions("목록 아이콘",a.icons[key].orEmpty(),listOf("" to "기본","⭐" to "⭐","📚" to "📚","🏠" to "🏠","💼" to "💼","🌿" to "🌿","❤️" to "❤️")) { v -> edit { it.copy(icons=it.icons+(key to v)) } }
                 StyleOptions("목록 색",a.colors[key] ?: -1,listOf(-1 to "기본",0 to "파랑",1 to "민트",2 to "빨강",3 to "보라",4 to "주황",5 to "분홍")) { v -> edit { it.copy(colors=it.colors+(key to v)) } }
             }
         }
-        "달력" -> CalendarOptions(s,p,update)
-        "리포트" -> {
+        SettingGroup.REPORT -> {
             StyleOptions("기록 탭 집계",a.stats,listOf("" to "전체","task" to "일반 할 일","routine" to "반복만")) { v -> edit { it.copy(stats=v) } }
             ToggleRow("주간","이번 주 완료율",a.showWeek,p) { v -> edit { it.copy(showWeek=v) } }
             ToggleRow("월간","이번 달 완료율",a.showMonth,p) { v -> edit { it.copy(showMonth=v) } }

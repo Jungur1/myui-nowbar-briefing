@@ -97,9 +97,11 @@ internal fun ToggleRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .background(palette.textPrimary.copy(alpha = .055f))
             .toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onCheckedChange)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -107,14 +109,14 @@ internal fun ToggleRow(
             Text(
                 text = title,
                 color = palette.textPrimary,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = subtitle,
                 color = palette.textSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
+                fontSize = 13.sp,
+                lineHeight = 18.sp
             )
         }
         Spacer(modifier = Modifier.width(12.dp))

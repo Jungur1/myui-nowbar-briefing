@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -126,20 +125,10 @@ fun LayoutCustomizeScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        WeatherRegion.entries.forEach { region ->
-                            FilterChip(
-                                selected = settings.weatherRegion == region,
-                                onClick = {
-                                    onUpdateSettings { it.copy(weatherRegion = region) }
-                                    onRefreshWeather()
-                                },
-                                label = { Text(region.label, fontSize = 12.sp) }
-                            )
-                        }
+                    OptionPicker("날씨 지역", WeatherRegion.entries.map { it.label }, settings.weatherRegion.ordinal,
+                        palette.textPrimary, palette.accent) { index ->
+                        onUpdateSettings { it.copy(weatherRegion = WeatherRegion.entries[index]) }
+                        onRefreshWeather()
                     }
                 }
             }

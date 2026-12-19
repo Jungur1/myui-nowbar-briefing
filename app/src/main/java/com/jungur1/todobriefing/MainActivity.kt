@@ -140,23 +140,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        }
-        val displayName = resolveDocumentDisplayName(uri)
-        lifecycleScope.launch {
-            store.updateSettings {
-                it.copy(
-                    syncSourceMode = BriefingSyncSourceMode.DOCUMENT_FILE,
-                    syncDocumentUri = uri.toString(),
-                    syncDocumentName = displayName
-                )
-            }
-            syncExternalBriefingNow()
-        }
+        syncExternalBriefingNow(uri)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -761,11 +745,29 @@ class MainActivity : ComponentActivity() {
         openAppDetailsSettings()
     }
 
-    private fun syncExternalBriefingNow() {
+    private fun syncExternalBriefingNow(document: Uri? = null) {
+        if (briefingSyncUiState.isSyncing) return
         lifecycleScope.launch {
-            briefingSyncUiState = briefingSyncUiState.copy(isSyncing = true)
-            val outcome = BriefingScheduler.syncExternalBriefing(applicationContext, forceManual = true)
-            briefingSyncUiState = briefingSyncUiState.copy(isSyncing = false)
+            briefingSyncUiState = briefingSyncUiState.copy(isSyncing = true, documentError = null)
+            val outcome = try {
+                if (document == null) BriefingScheduler.syncExternalBriefing(applicationContext, forceManual = true)
+                else {
+                    val name = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        runCatching { resolveDocumentDisplayName(document) }.getOrDefault("브리핑 파일")
+                    }
+                    BriefingScheduler.connectDocument(applicationContext, document, name)
+                }
+            } catch (ex: kotlinx.coroutines.CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                BriefingSyncOutcome.Error("브리핑을 저장하지 못했습니다. 저장 공간과 연결을 확인해 주세요.")
+            } finally {
+                briefingSyncUiState = briefingSyncUiState.copy(isSyncing = false)
+            }
+            if (document != null && outcome is BriefingSyncOutcome.Error) {
+                briefingSyncUiState = briefingSyncUiState.copy(documentError = outcome.message + " 이전 설정은 유지됩니다.")
+                return@launch
+            }
             reloadCalendarEvents()
             BriefingScheduler.syncAndPost(
                 applicationContext,
